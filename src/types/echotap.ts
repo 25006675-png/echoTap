@@ -1,19 +1,21 @@
 export type Language = 'bm' | 'zh';
 export type CardMode = 'learn' | 'express';
-export type CardTint = 'c1' | 'c2' | 'c3' | 'c4';
+export type ExpressCategory = 'needs' | 'feelings';
 export type ScreenName = 'home' | 'learn' | 'express' | 'pin' | 'teacher';
 
 export interface Card {
   id: string;
   mode: CardMode;
-  labelBM: string;
-  labelZH: string;
-  image: string;      
-  audioBM: string;   
-  audioZH: string;   
+  category?: ExpressCategory;
+  labelBM: string;            
+  labelZH: string;            
+  sentenceBM: string;        
+  sentenceZH: string;         
+  image: string;              
+  audioBM: string;
+  audioZH: string;
   order: number;
   visible: boolean;
-  tint: CardTint;
 }
 
 export interface AppSettings {
