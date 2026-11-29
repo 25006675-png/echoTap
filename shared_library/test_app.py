@@ -50,10 +50,10 @@ class EchoTapFlowTests(unittest.TestCase):
             auth.set_staff(db, EMAIL, PASSWORD)
 
     def request(self, path, method="GET", *, body=None, cookie=None, origin=LOCAL_ORIGIN,
-                files=None, byte_range=None):
+                files=None, byte_range=None, client_ip="192.0.2.1"):
         env = {}
         setup_testing_defaults(env)
-        env.update(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING="", REMOTE_ADDR="192.0.2.1")
+        env.update(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING="", REMOTE_ADDR=client_ip)
         env["wsgi.errors"] = StringIO()
         if files is not None:
             payload, env["CONTENT_TYPE"] = multipart(body, files)
@@ -145,10 +145,63 @@ class EchoTapFlowTests(unittest.TestCase):
         self.app = validator(create_app(self.path))
         self.assertEqual(self.request("/api/library/latest")[2], second)
 
+    def test_complete_library_is_downloadable_by_two_students(self):
+        cookie = self.sign_in().split(";")[0]
+        cards = [
+            {**CARD, "id": f"sample-{order}", "order": order,
+             "mode": "learn" if order <= 12 else "express",
+             "labelMs": f"Contoh {order}", "labelZh": f"示例 {order}"}
+            for order in range(1, 21)
+        ]
+        files = {
+            "image": ("image/png", PNG),
+            "audioMs": ("audio/wav", recording(128)),
+            "audioZh": ("audio/wav", recording(200)),
+        }
+        incomplete = {key: files[key] for key in ("image", "audioMs")}
+        for card in reversed(cards):
+            uploads = incomplete if card == cards[-1] else files
+            status, _, _ = self.request(f"/api/staff/cards/{card['id']}", "PUT",
+                                        body=card, cookie=cookie, files=uploads)
+            self.assertEqual(status, 200)
+
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie)[0], 400)
+        self.assertEqual(self.request("/api/library/latest", origin=None)[0], 204)
+        self.assertEqual(self.request("/api/staff/cards/extra", "PUT", cookie=cookie,
+                                      body={**CARD, "id": "extra"}, files={})[0], 400)
+
+        last = cards[-1]
+        self.assertEqual(self.request(f"/api/staff/cards/{last['id']}", "PUT", cookie=cookie,
+                                      body=last, files={"audioZh": files["audioZh"]})[0], 200)
+        status, _, draft = self.request("/api/staff/publish", "POST", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(draft["dirty"])
+
+        expected = None
+        for student_ip in ("192.0.2.2", "192.0.2.3"):
+            status, _, release = self.request("/api/library/latest", origin=None, client_ip=student_ip)
+            self.assertEqual(status, 200)
+            self.assertEqual(release["version"], draft["latestRelease"]["version"])
+            self.assertEqual(release["settings"], draft["settings"])
+            self.assertEqual([{key: card[key] for key in CARD} for card in release["cards"]], cards)
+            if expected is not None:
+                self.assertEqual(release, expected)
+            expected = release
+            for card in release["cards"]:
+                for field, (mime, data) in files.items():
+                    status, headers, actual = self.request(card[field], origin=None,
+                                                           client_ip=student_ip)
+                    self.assertEqual((status, headers["Content-Type"], actual), (200, mime, data))
+
     def test_backup_recovers_content_with_media(self):
         cookie = self.sign_in().split(";")[0]
+        files = {
+            "image": ("image/png", PNG),
+            "audioMs": ("audio/wav", recording(128)),
+            "audioZh": ("audio/wav", recording(200)),
+        }
         self.assertEqual(self.request("/api/staff/cards/apple", "PUT", body=CARD, cookie=cookie,
-                                      files={"image": ("image/png", PNG)})[0], 200)
+                                      files=files)[0], 200)
         self.assertEqual(self.request("/api/staff/backup")[0], 401)
         _, _, backup = self.request("/api/staff/backup", cookie=cookie)
         self.assertTrue(backup["cards"][0]["image"].startswith("data:image/png;base64,"))
@@ -158,9 +211,22 @@ class EchoTapFlowTests(unittest.TestCase):
         self.assertEqual((status, restored["dirty"], restored["latestRelease"]), (200, True, None))
         self.assertEqual(self.request(restored["cards"][0]["image"], cookie=cookie)[2], PNG)
 
-        backup["cards"].append({**CARD, "id": "wrong-media", "image": "https://example.test/image"})
-        self.assertEqual(self.request("/api/staff/backup", "POST", body=backup, cookie=cookie)[0], 400)
+        invalid = {**backup, "cards": [*backup["cards"],
+                   {**CARD, "id": "wrong-media", "image": "https://example.test/image"}]}
+        self.assertEqual(self.request("/api/staff/backup", "POST", body=invalid, cookie=cookie)[0], 400)
         self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[2], restored)
+
+        recovered_db = self.path.with_name("recovered.sqlite3")
+        self.app = validator(create_app(recovered_db))
+        with closing(library.connect(recovered_db)) as db:
+            auth.set_staff(db, EMAIL, PASSWORD)
+        recovery_cookie = self.sign_in().split(";")[0]
+        self.assertEqual(self.request("/api/staff/backup", "POST",
+                                      body=backup, cookie=recovery_cookie)[0], 200)
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=recovery_cookie)[0], 200)
+        released = self.request("/api/library/latest", origin=None)[2]["cards"][0]
+        for field, (_, data) in files.items():
+            self.assertEqual(self.request(released[field], origin=None)[2], data)
 
     def test_permissions_origin_and_session_revocation(self):
         origin = "https://echo.example.test"
@@ -175,6 +241,8 @@ class EchoTapFlowTests(unittest.TestCase):
         self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie,
                                       origin="https://other.example.test")[0], 403)
         self.assertEqual(self.request("/api/staff/publish", "POST", origin=origin)[0], 401)
+        self.assertEqual(self.request("/api/staff/cards/apple", "PUT",
+                                      body=CARD, files={}, origin=origin)[0], 401)
         self.assertEqual(self.request("/api/staff/session", "POST", origin=origin,
                                       body={"email": EMAIL, "password": "incorrect"})[0], 401)
         self.assertEqual(self.request("/api/staff/session", "DELETE", cookie=cookie, origin=origin)[0], 204)
