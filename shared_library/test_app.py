@@ -1,0 +1,195 @@
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+import wave
+from wsgiref.util import setup_testing_defaults
+from wsgiref.validate import validator
+
+from . import auth, library
+from .app import LOCAL_ORIGIN, create_app
+
+EMAIL = "teacher@example.test"
+PASSWORD = "local fixture passphrase"
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a++8AAAAASUVORK5CYII="
+)
+CARD = {"id": "apple", "mode": "learn", "labelMs": "Epal", "labelZh": "苹果",
+        "visible": True, "order": 1}
+
+
+def recording(sample):
+    output = BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setparams((1, 1, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes([sample]) * 800)
+    return output.getvalue()
+
+
+def multipart(card, files):
+    boundary = "EchoTapTestsBoundary"
+    parts = [b'Content-Disposition: form-data; name="card"\r\n\r\n' + json.dumps(card).encode()]
+    for name, (mime, data) in files.items():
+        header = f'Content-Disposition: form-data; name="{name}"; filename="upload"\r\nContent-Type: {mime}\r\n\r\n'
+        parts.append(header.encode() + data)
+    body = b"".join(b"--" + boundary.encode() + b"\r\n" + part + b"\r\n" for part in parts)
+    return body + b"--" + boundary.encode() + b"--\r\n", f"multipart/form-data; boundary={boundary}"
+
+
+class EchoTapFlowTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "library.sqlite3"
+        self.app = validator(create_app(self.path))
+        with closing(library.connect(self.path)) as db:
+            auth.set_staff(db, EMAIL, PASSWORD)
+
+    def request(self, path, method="GET", *, body=None, cookie=None, origin=LOCAL_ORIGIN,
+                files=None, byte_range=None):
+        env = {}
+        setup_testing_defaults(env)
+        env.update(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING="", REMOTE_ADDR="192.0.2.1")
+        env["wsgi.errors"] = StringIO()
+        if files is not None:
+            payload, env["CONTENT_TYPE"] = multipart(body, files)
+        elif body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            env["CONTENT_TYPE"] = "application/json"
+        else:
+            payload = b""
+        env["CONTENT_LENGTH"] = str(len(payload))
+        env["wsgi.input"] = BytesIO(payload)
+        if cookie:
+            env["HTTP_COOKIE"] = cookie
+        if origin:
+            env["HTTP_ORIGIN"] = origin
+        if byte_range:
+            env["HTTP_RANGE"] = byte_range
+        result = {}
+
+        def start_response(status, headers):
+            result.update(status=int(status.split()[0]), headers=dict(headers))
+
+        response = self.app(env, start_response)
+        try:
+            payload = b"".join(response)
+        finally:
+            response.close()
+        if result["headers"].get("Content-Type", "").startswith("application/json") and payload:
+            payload = json.loads(payload)
+        return result["status"], result["headers"], payload
+
+    def sign_in(self, origin=LOCAL_ORIGIN):
+        status, headers, body = self.request("/api/staff/session", "POST",
+                                             body={"email": EMAIL, "password": PASSWORD}, origin=origin)
+        self.assertEqual((status, body), (200, {"email": EMAIL}))
+        return headers["Set-Cookie"]
+
+    def test_staff_publish_and_retrieve_on_another_device(self):
+        cookie = self.sign_in().split(";")[0]
+        files = {"image": ("image/png", PNG), "audioMs": ("audio/wav", recording(128)),
+                 "audioZh": ("audio/x-wav", recording(200))}
+        settings = {**library.DEFAULT_SETTINGS, "defaultLanguage": "zh", "supportContact": "Centre office"}
+        self.assertEqual(self.request("/api/library/latest", origin=None)[0], 204)
+        self.assertEqual(self.request("/api/staff/draft")[0], 401)
+        hidden = {**CARD, "id": "hidden", "visible": False}
+        self.assertEqual(self.request("/api/staff/cards/hidden", "PUT", cookie=cookie,
+                                      body=hidden, files={})[0], 200)
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie)[0], 400)
+        self.assertEqual(self.request("/api/staff/cards/apple", "PUT", body=CARD, cookie=cookie,
+                                      files={"image": ("image/png", b"wrong file")})[0], 400)
+        status, _, draft = self.request("/api/staff/cards/apple", "PUT", body=CARD, cookie=cookie,
+                                        files=files)
+        self.assertEqual(status, 200)
+        draft_image = draft["cards"][1]["image"]
+        self.assertEqual(self.request(draft_image)[0], 401)
+        self.assertEqual(self.request(draft_image, cookie=cookie)[2], PNG)
+        self.assertEqual(self.request(draft_image.replace("/staff/", "/library/"))[0], 404)
+        self.assertEqual(self.request("/api/staff/settings", "PUT", body=settings, cookie=cookie)[0], 200)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(
+                lambda _: self.request("/api/staff/publish", "POST", cookie=cookie), range(2)
+            ))
+        self.assertEqual([result[0] for result in results], [200, 200])
+        self.assertEqual([result[2]["latestRelease"]["version"] for result in results], [1, 1])
+        status, headers, released = self.request("/api/library/latest", origin=None)
+        self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
+        self.assertEqual((released["version"], released["settings"]), (1, settings))
+        self.assertEqual([card["id"] for card in released["cards"]], ["apple"])
+        card = released["cards"][0]
+        self.assertEqual(card["labelZh"], CARD["labelZh"])
+        self.assertEqual(self.request(card["image"], origin=None)[2], PNG)
+        self.assertEqual(self.request(card["audioMs"], origin=None)[2], files["audioMs"][1])
+        status, headers, partial = self.request(card["audioZh"], byte_range="bytes=0-3", origin=None)
+        self.assertEqual((status, partial), (206, b"RIFF"))
+        self.assertEqual(headers["Content-Range"], f"bytes 0-3/{len(files['audioZh'][1])}")
+        self.assertEqual(self.request(card["audioZh"], method="HEAD", origin=None)[2], b"")
+        self.assertEqual(self.request(card["audioZh"], byte_range="bytes=99999-", origin=None)[0], 416)
+
+        changed = {**CARD, "labelMs": "Epal merah"}
+        status, _, draft = self.request("/api/staff/cards/apple", "PUT", body=changed,
+                                        cookie=cookie, files={"audioMs": ("audio/wav", recording(4))})
+        self.assertEqual((status, draft["cards"][1]["image"]), (200, draft_image))
+        self.assertEqual(self.request("/api/library/latest")[2], released)
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie)[0], 200)
+        second = self.request("/api/library/latest")[2]
+        self.assertEqual((second["version"], second["cards"][0]["labelMs"]), (2, "Epal merah"))
+        self.assertEqual(self.request(card["audioMs"])[2], files["audioMs"][1])
+        self.assertEqual(self.request(second["cards"][0]["audioMs"])[2], recording(4))
+        self.app = validator(create_app(self.path))
+        self.assertEqual(self.request("/api/library/latest")[2], second)
+
+    def test_backup_recovers_content_with_media(self):
+        cookie = self.sign_in().split(";")[0]
+        self.assertEqual(self.request("/api/staff/cards/apple", "PUT", body=CARD, cookie=cookie,
+                                      files={"image": ("image/png", PNG)})[0], 200)
+        self.assertEqual(self.request("/api/staff/backup")[0], 401)
+        _, _, backup = self.request("/api/staff/backup", cookie=cookie)
+        self.assertTrue(backup["cards"][0]["image"].startswith("data:image/png;base64,"))
+        self.assertEqual(self.request("/api/staff/cards/apple", "DELETE", cookie=cookie)[0], 200)
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[2]["cards"], [])
+        status, _, restored = self.request("/api/staff/backup", "POST", body=backup, cookie=cookie)
+        self.assertEqual((status, restored["dirty"], restored["latestRelease"]), (200, True, None))
+        self.assertEqual(self.request(restored["cards"][0]["image"], cookie=cookie)[2], PNG)
+
+        backup["cards"].append({**CARD, "id": "wrong-media", "image": "https://example.test/image"})
+        self.assertEqual(self.request("/api/staff/backup", "POST", body=backup, cookie=cookie)[0], 400)
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[2], restored)
+
+    def test_permissions_origin_and_session_revocation(self):
+        origin = "https://echo.example.test"
+        self.app = validator(create_app(self.path, origin))
+        headers = self.sign_in(origin)
+        self.assertTrue(headers.startswith("__Host-echotap_session="))
+        for flag in ("HttpOnly", "SameSite=Strict", "Secure", "Path=/"):
+            self.assertIn(flag, headers)
+        cookie = headers.split(";")[0]
+        self.assertEqual(self.request("/api/staff/session", cookie=cookie)[2], {"email": EMAIL})
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie, origin=None)[0], 403)
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie,
+                                      origin="https://other.example.test")[0], 403)
+        self.assertEqual(self.request("/api/staff/publish", "POST", origin=origin)[0], 401)
+        self.assertEqual(self.request("/api/staff/session", "POST", origin=origin,
+                                      body={"email": EMAIL, "password": "incorrect"})[0], 401)
+        self.assertEqual(self.request("/api/staff/session", "DELETE", cookie=cookie, origin=origin)[0], 204)
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[0], 401)
+        cookie = self.sign_in(origin).split(";")[0]
+        with closing(library.connect(self.path)) as db:
+            db.execute("DELETE FROM staff WHERE email = ?", (EMAIL,))
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[0], 401)
+
+    def test_staff_page_and_fetch_adapter_are_served(self):
+        self.assertEqual(self.request("/")[1]["Location"], "/staff-editor/")
+        self.assertIn(b'id="app"', self.request("/staff-editor/")[2])
+        self.assertIn(b'"/api/library/latest"', self.request("/staff-editor/src/api.js")[2])
+        self.assertEqual(self.request("/staff-editor/../shared_library/auth.py")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
