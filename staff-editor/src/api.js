@@ -9,12 +9,10 @@ export function createHttpApi(base = "/api/staff") {
       headers: multipart || !body ? undefined : { "Content-Type": "application/json" },
       body: multipart || !body ? body : JSON.stringify(body),
     });
-    if (response.status === 401) {
-      throw Object.assign(new Error("Sign in to continue."), { status: 401 });
-    }
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
-      throw new Error(typeof detail.message === "string" ? detail.message : "Request failed. Try again.");
+      const message = typeof detail.message === "string" ? detail.message : "Request failed. Try again.";
+      throw Object.assign(new Error(message), { status: response.status });
     }
     return response.status === 204 ? null : response.json();
   }
@@ -37,5 +35,14 @@ export function createHttpApi(base = "/api/staff") {
     saveSettings: settings => request("/settings", { method: "PUT", body: settings }),
     publish: () => request("/publish", { method: "POST" }),
     getBackup: () => request("/backup"),
+    restoreBackup: backup => request("/backup", { method: "POST", body: backup }),
   };
+}
+
+/** Builder 4 can use this manifest to stage the complete release and its media offline. */
+export async function getPublishedRelease() {
+  const response = await fetch("/api/library/latest", { credentials: "omit", cache: "no-store" });
+  if (response.status === 204) return null;
+  if (!response.ok) throw new Error("The shared library is unavailable.");
+  return response.json();
 }

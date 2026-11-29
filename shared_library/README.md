@@ -1,0 +1,53 @@
+# EchoTap shared library
+
+Builder 3 supplies the library used by the staff editor and student devices. The server keeps the draft, staff accounts, recordings, pictures, and published versions in one SQLite database. Builder 2's editor and the API run on the same origin.
+
+## Run locally
+
+From the repository root with Python 3.9 or newer:
+
+```sh
+python3 -m shared_library set-staff teacher@example.org
+python3 -m shared_library serve
+```
+
+Enter a password when prompted, then open <http://127.0.0.1:8000/staff-editor/?staff=1>. Sign in, create a card with both labels, upload a picture and one recording per language, and save it. Open **Teacher Controls → Publishing & account settings → Publish Changes**. Open <http://127.0.0.1:8000/> in a separate browser profile to check the published card. The library starts empty.
+
+Set `ECHOTAP_DB` to use a different database file. The default is `.echotap/library.sqlite3`. The server owner can reset an account with `set-staff` or remove access with `revoke-staff EMAIL`. Both invalidate existing sessions for that account.
+
+```sh
+python3 -m unittest -v shared_library.test_app
+```
+
+## Deploy on a shared origin
+
+Run one application instance with a persistent local disk and put it behind an HTTPS reverse proxy. Use a supported Python release in production. Set `ECHOTAP_ORIGIN` to the browser-facing origin without a trailing slash, and set `ECHOTAP_DB` to a writable path on the persistent volume. Use a private data directory owned by the application account. Provision each approved staff member on that server before handover.
+
+For example, install a production WSGI server in the host's Python environment and run the following from the checkout. Replace the example origin and database path with the team's values.
+
+```sh
+python3 -m pip install 'waitress>=3.0.2,<4'
+export ECHOTAP_ORIGIN=https://echotap.example.org
+export ECHOTAP_DB=/var/lib/echotap/library.sqlite3
+waitress-serve --host=127.0.0.1 --port=8000 --max-request-body-size=169869312 --call shared_library.app:create_app
+```
+
+Forward the whole site to the server, preserve the browser's `Origin` request header, and allow up to 162 MiB for the restore request through the HTTPS proxy. Regular media uploads are limited to 2 MiB per file, with up to three files per request. Staff writes require an exact origin match and an active session. Published cards and their media are readable by anyone who can reach the site. Publish approved assets and a support contact intended for that audience. [Waitress runner documentation](https://docs.pylonsproject.org/projects/waitress/en/stable/runner.html)
+
+## Published content for Builder 4
+
+`GET /api/library/latest` returns `204 No Content` before the first publication. Afterwards it returns a JSON manifest with `version` (positive integer), `publishedAt` (UTC ISO-8601), `settings`, and `cards` (all visible cards, ordered by display order). The active manifest responds with `Cache-Control: no-store`.
+
+Cards follow [the staff editor contract](../staff-editor/README.md) and always include `image`, `audioMs`, and `audioZh`. Resolve these root-relative URLs against the EchoTap origin. Each points to an immutable object served without staff credentials and supports byte ranges for playback. Older published media remain readable when a new version lands, so an in-progress download can finish from its original manifest. Keep the last usable device copy until the manifest and every referenced file in the new version have downloaded successfully. The standalone Builder 2 student view reads the online manifest when entering Learn or Express.
+
+## Back up and recover content
+
+Staff can export a JSON file from **Teacher Controls → Backup / Restore**. It includes all draft cards, even hidden ones, shared settings, and embedded pictures and recordings. Import the file on a running EchoTap instance to replace its draft. Review and publish the restored draft when it is ready for students. The current published version remains available during this process.
+
+The hosting administrator can make a full SQLite snapshot that includes the release history and staff accounts. Store it privately off the application host.
+
+```sh
+python3 -m shared_library backup-db /private/backup/echotap.sqlite3
+```
+
+For full recovery, stop the service, save the old database and its sidecar files, restore the snapshot to a fresh path, and repoint `ECHOTAP_DB`. Clear the restored `sessions` table before starting the service so staff sign in again. If devices have already seen higher version numbers than the snapshot, coordinate the recovery with Builder 4 before bringing it back online. [SQLite online backup documentation](https://sqlite.org/backup.html)

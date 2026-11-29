@@ -1,4 +1,4 @@
-import { createHttpApi } from "./api.js";
+import { createHttpApi, getPublishedRelease } from "./api.js";
 import { createDemoApi, getDemoRelease } from "./demo.js";
 import { mountStaffEditor } from "./editor.js";
 import { mountStudent } from "./student.js";
@@ -11,7 +11,7 @@ let unmount = () => {};
 
 function showHome() {
   unmount();
-  unmount = mountStudent(root, { demo, getRelease: demo ? getDemoRelease : undefined, openStaff });
+  unmount = mountStudent(root, { demo, getRelease: demo ? getDemoRelease : getPublishedRelease, openStaff });
 }
 
 function openStaff() {

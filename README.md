@@ -17,6 +17,8 @@ The app should be extremely simple, accessible, visually friendly and suitable f
 > **Core design principle:** Prioritise accessibility and ease of use over feature complexity.
  
 ## 2. Proposed Architecture
+
+For the shared publishing pilot, see the [shared library setup and device API](shared_library/README.md). It connects the staff editor to a shared server for staff sign-in, draft editing, publication, and content backup. The original local-only prototype proposal is recorded below.
  
 EchoTap uses a **frontend-only, local-first PWA architecture**, without a backend server or cloud database.
  

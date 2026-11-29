@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Shared library runtime data
+/.echotap/
+__pycache__/
