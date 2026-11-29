@@ -17,6 +17,23 @@ DEFAULT_SETTINGS = {
     "supportContact": "",
 }
 
+DEFAULT_CARDS = [
+    # Learn (4 cards)
+    {"id": "apple", "mode": "learn", "visible": True, "order": 1, "labelMs": "Epal", "labelZh": "苹果"},
+    {"id": "air", "mode": "learn", "visible": True, "order": 2, "labelMs": "Air", "labelZh": "水"},
+    {"id": "pisang", "mode": "learn", "visible": True, "order": 3, "labelMs": "Pisang", "labelZh": "香蕉"},
+    {"id": "bola", "mode": "learn", "visible": True, "order": 4, "labelMs": "Bola", "labelZh": "球"},
+    # Express (8 cards)
+    {"id": "hungry", "mode": "express", "visible": True, "order": 1, "labelMs": "Lapar", "labelZh": "饿了"},
+    {"id": "drink", "mode": "express", "visible": True, "order": 2, "labelMs": "Minum", "labelZh": "喝水"},
+    {"id": "toilet", "mode": "express", "visible": True, "order": 3, "labelMs": "Tandas", "labelZh": "厕所"},
+    {"id": "help", "mode": "express", "visible": True, "order": 4, "labelMs": "Tolong", "labelZh": "帮忙"},
+    {"id": "tired", "mode": "express", "visible": True, "order": 5, "labelMs": "Penat", "labelZh": "累了"},
+    {"id": "sad", "mode": "express", "visible": True, "order": 6, "labelMs": "Sedih", "labelZh": "伤心"},
+    {"id": "angry", "mode": "express", "visible": True, "order": 7, "labelMs": "Marah", "labelZh": "生气"},
+    {"id": "scared", "mode": "express", "visible": True, "order": 8, "labelMs": "Takut", "labelZh": "害怕"},
+]
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS staff (
     email TEXT PRIMARY KEY,
@@ -60,8 +77,10 @@ def initialize(path):
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode = WAL")
         db.executescript(SCHEMA)
-        db.execute("INSERT OR IGNORE INTO draft VALUES (1, '[]', ?, 1)",
-                   (json.dumps(DEFAULT_SETTINGS),))
+        db.execute(
+            "INSERT OR IGNORE INTO draft VALUES (1, ?, ?, 1)",
+            (json.dumps(DEFAULT_CARDS), json.dumps(DEFAULT_SETTINGS)),
+        )
 
 
 def connect(path):
@@ -201,11 +220,9 @@ def publish(db):
                      key=lambda card: (card["order"], card["id"]))
     if not visible:
         raise InvalidContent("Make at least one card visible before publishing.")
-    for card in visible:
-        if any(key not in card for key in FIELDS):
-            raise InvalidContent(f"Add a picture and both recordings for “{card['labelMs']}”, or hide it.")
+    # 去掉强制校验图片和双语音频的逻辑，仅对实际存在的媒体字段标记 published = 1
     db.executemany("UPDATE media SET published = 1 WHERE id = ?",
-                   ((card[key],) for card in visible for key in FIELDS))
+                   ((card[key],) for card in visible for key in FIELDS if key in card))
     db.execute("INSERT INTO releases(published_at, cards, settings) VALUES (?, ?, ?)",
                (datetime.now(timezone.utc).isoformat(), json.dumps(visible), json.dumps(settings)))
     db.execute("UPDATE draft SET dirty = 0 WHERE id = 1")
@@ -247,6 +264,6 @@ def validate_backup(value):
 def restore_backup(db, cards, settings):
     restored = []
     for card, files in cards:
-        restored.append({**card, **{key: store_media(db, file) for key, file in files.items()}})
+        restored.append({*card, *{key: store_media(db, file) for key, file in files.items()}})
     write_cards(db, restored)
     save_settings(db, settings)

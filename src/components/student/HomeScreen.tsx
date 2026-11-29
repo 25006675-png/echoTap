@@ -66,7 +66,7 @@ export function HomeScreen({ onNavigate }: Props) {
         >
           Teacher Controls
         </button>
-        <p className="footer-note">Prototype · Teacher review required</p>
+        <p className="footer-note">Teacher review required</p>
       </footer>
     </section>
   );

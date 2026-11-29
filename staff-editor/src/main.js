@@ -11,13 +11,27 @@ let unmount = () => {};
 
 function showHome() {
   unmount();
-  unmount = mountStudent(root, { demo, getRelease: demo ? getDemoRelease : getPublishedRelease, openStaff });
+  unmount = mountStudent(root, {
+    demo,
+    getRelease: demo ? getDemoRelease : getPublishedRelease,
+    openStaff,
+  });
 }
 
 function openStaff() {
   unmount();
-  unmount = mountStaffEditor(root, { api, demo, onHome: showHome });
+  unmount = mountStaffEditor(root, {
+    api,
+    demo,
+    onHome: () => {
+      window.location.href =
+        location.port === "8000" ? "http://localhost:5173/" : "/";
+    },
+  });
 }
 
-if (options.get("staff") === "1") openStaff();
-else showHome();
+if (options.get("staff") === "1") {
+  openStaff();
+} else {
+  showHome();
+}
