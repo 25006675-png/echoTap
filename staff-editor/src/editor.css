@@ -178,3 +178,7 @@ form[data-form="card"] .operations { margin-top: 0; }
 .simulation-label { font-size: 11px; font-weight: 650; color: var(--ink); }
 .missing-list { margin: 0 0 16px; padding-left: 20px; max-height: 30dvh; overflow: auto; }
 .missing-list li { margin-bottom: 8px; }
+.password-field { position: relative; display: block; }
+.password-field input { padding-right: 60px; }
+.password-field .reveal { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 48px; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.password-field .reveal:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

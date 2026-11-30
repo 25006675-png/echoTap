@@ -10,6 +10,14 @@ function cardPicture(card, slot) {
   return card.image === art("apple.png") ? art("apple-" + slot + ".png") : card.image;
 }
 
+/** Eye icon for the show/hide password button; crossed out while the password is visible. */
+function eyeIcon(visible) {
+  return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"'
+    + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
+    + (visible ? '<path d="M3 3l18 18"/>' : '') + '</svg>';
+}
+
 function mediaPreview(key, value) {
   const url = mediaUrl(value);
   if (!url) return '<small>' + (key === "image" ? "No picture added" : "No audio added") + '</small>';
@@ -59,7 +67,9 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       frame(header("Staff sign-in", "home")
         + (demo ? '<p class="note">Demo login: demo@echotap.example / echotap-demo</p>' : "")
         + '<form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label>'
-        + '<label>Password<input name="password" type="password" autocomplete="current-password" required></label>'
+        + '<label>Password<span class="password-field"><input name="password" type="password" autocomplete="current-password" required>'
+        + '<button type="button" class="reveal" data-action="toggle-password" aria-label="Show password" aria-pressed="false">'
+        + eyeIcon(false) + '</button></span></label>'
         + '<button class="primary">Sign in</button></form>');
       return;
     }
@@ -367,6 +377,16 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
     if (!button || busy) return;
     const { action, id } = button.dataset;
     if (action === "home") return onHome();
+    if (action === "toggle-password") {
+      const input = button.parentElement.querySelector("input");
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.setAttribute("aria-pressed", String(show));
+      button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      button.innerHTML = eyeIcon(show);
+      input.focus();
+      return;
+    }
     if (["cards", "settings", "controls", "backup-view", "category"].includes(action)) {
       if (action === "category") category = id;
       else view = action === "backup-view" ? "backup" : action;
