@@ -79,6 +79,7 @@ export default function App() {
 
       {(screen === 'learn' || screen === 'express') && (
         <CardGridScreen
+          key={screen}
           mode={screen}
           cards={cards}
           lang={settings.lang}

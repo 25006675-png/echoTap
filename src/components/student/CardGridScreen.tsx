@@ -31,12 +31,13 @@ export function CardGridScreen({
   const [category, setCategory] = useState<ExpressCategory>('needs');
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [page, setPage] = useState(0);
   const timerRef = useRef<number | null>(null);
 
   const isLearn = mode === 'learn';
   const theme = isLearn ? 'green' : 'blue';
 
-  const displayedCards = cards
+  const matchingCards = cards
     .filter((c) => {
       if (c.mode !== mode || !c.visible) return false;
       if (!isLearn) {
@@ -44,8 +45,19 @@ export function CardGridScreen({
       }
       return true;
     })
-    .sort((a, b) => a.order - b.order)
-    .slice(0, visibleCount);
+    .sort((a, b) => a.order - b.order);
+
+  // Show `visibleCount` cards at a time (the teacher's "pictures per screen" setting)
+  // and let students page through the rest with large Next / Back buttons.
+  const perPage = Math.max(1, visibleCount);
+  const pageCount = Math.max(1, Math.ceil(matchingCards.length / perPage));
+  const currentPage = Math.min(page, pageCount - 1); // stays valid if cards are removed
+  const displayedCards = matchingCards.slice(currentPage * perPage, (currentPage + 1) * perPage);
+
+  const goToPage = (next: number) => {
+    setPage(Math.min(Math.max(next, 0), pageCount - 1));
+    setSelectedCard(null);
+  };
 
   const triggerSpeak = (card: Card, targetLang: Language = lang) => {
     setSelectedCard(card);
@@ -107,6 +119,7 @@ export function CardGridScreen({
             onClick={() => {
               setCategory('needs');
               setSelectedCard(null);
+              setPage(0);
             }}
           >
             Needs {category === 'needs' && <span>✓</span>}
@@ -117,6 +130,7 @@ export function CardGridScreen({
             onClick={() => {
               setCategory('feelings');
               setSelectedCard(null);
+              setPage(0);
             }}
           >
             Feelings {category === 'feelings' && <span>✓</span>}
@@ -154,7 +168,30 @@ export function CardGridScreen({
         })}
       </div>
 
-      
+      {pageCount > 1 && (
+        <nav className={`page-nav ${theme}`} aria-label="More pictures">
+          <button
+            type="button"
+            onClick={() => goToPage(currentPage - 1)}
+            disabled={currentPage === 0}
+            aria-label="Previous pictures"
+          >
+            <span aria-hidden="true">◀</span> Back
+          </button>
+          <span className="page-count" aria-live="polite">
+            {currentPage + 1} / {pageCount}
+          </span>
+          <button
+            type="button"
+            onClick={() => goToPage(currentPage + 1)}
+            disabled={currentPage === pageCount - 1}
+            aria-label="Next pictures"
+          >
+            Next <span aria-hidden="true">▶</span>
+          </button>
+        </nav>
+      )}
+
       <footer className="grid-footer">
         <button
           type="button"
