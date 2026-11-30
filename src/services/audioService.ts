@@ -14,6 +14,20 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   window.speechSynthesis.getVoices();
 }
 
+// Spellings given to the computer voice only (cards still show the real label).
+// Some Malay voices read common English-looking words the English way, e.g.
+// Google's Malay voice says "Air" (water) like English "air". The old Malay
+// spelling "ayer" makes the voice say it the Malay way. Teacher recordings,
+// when uploaded, are always used instead and need no override.
+const SPOKEN_SPELLING: Record<Language, Record<string, string>> = {
+  bm: { air: 'ayer' },
+  zh: {},
+};
+
+export function spokenText(label: string, lang: Language): string {
+  return SPOKEN_SPELLING[lang][label.trim().toLowerCase()] ?? label;
+}
+
 function pickVoice(lang: Language): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices();
   for (const wanted of VOICE_LANGS[lang]) {
@@ -52,7 +66,7 @@ export function playCardAudio(card: Card, lang: Language, volume = 0.85) {
     // worse than silence. Teacher recordings remain the intended audio.
     const voice = pickVoice(lang);
     if (!voice) return;
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    const utterance = new SpeechSynthesisUtterance(spokenText(textToSpeak, lang));
     utterance.voice = voice;
     utterance.lang = voice.lang;
     utterance.volume = volume;
