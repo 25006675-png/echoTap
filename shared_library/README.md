@@ -15,6 +15,19 @@ Enter a password when prompted, then open <http://127.0.0.1:8000/staff-editor/?s
 
 Set `ECHOTAP_DB` to use a different database file. The default is `.echotap/library.sqlite3`. The server owner can reset an account with `set-staff` or remove access with `revoke-staff EMAIL`. Both invalidate existing sessions for that account.
 
+### Teacher accounts without the server console
+
+Signed-in teachers can open **Teacher Controls → Manage Teachers** to add a teacher, reset another teacher's password (which signs them out everywhere), change their own password, or remove another teacher. Nobody can remove their own account, so at least one teacher always remains.
+
+As a last resort, when every teacher is locked out, a **centre registration code** lets someone register from the sign-in page (**Register with the centre code**). Registration is off until a code is set, either in Manage Teachers or on the server:
+
+```sh
+python3 -m shared_library set-register-code   # prompts for the code (8–128 characters)
+python3 -m shared_library disable-register
+```
+
+Only a salted hash of the code is stored. Share it only with centre staff, and change it if it may have leaked. Registration attempts share the sign-in rate limit.
+
 ```sh
 python3 -m unittest -v shared_library.test_app
 ```

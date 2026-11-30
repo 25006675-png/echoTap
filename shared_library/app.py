@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from . import auth, library
 from .media import BACKUP_LIMIT, FIELDS, FILE_LIMIT, InvalidContent, media_file
@@ -255,7 +255,79 @@ def create_app(path=None, origin=None):
             raise RequestError(405, "This session method is not supported.",
                                (("Allow", "GET, HEAD, POST, DELETE"),))
 
-        require_staff()
+        if route == "/register":
+            # Fallback for when every teacher is locked out: register with the centre code.
+            if method in ("GET", "HEAD"):
+                return json_response({"enabled": auth.registration_enabled(db)})
+            if method != "POST":
+                raise RequestError(405, "Use GET or POST.", (("Allow", "GET, HEAD, POST"),))
+            payload = json_body(env)
+            payload = payload if isinstance(payload, dict) else {}
+            email = auth.normalize_email(payload.get("email"))
+            password, code = payload.get("password"), payload.get("code")
+            if not email:
+                raise RequestError(400, "Enter a valid email.")
+            if not auth.valid_password(password):
+                raise RequestError(400, "Use a password of 12 to 256 characters.")
+            if not isinstance(code, str) or not 1 <= len(code) <= 128:
+                raise RequestError(400, "Enter the centre registration code.")
+            result, new_token = auth.register(db, email, password, code, env.get("REMOTE_ADDR", ""))
+            if result == "disabled":
+                raise RequestError(403, "Registration is turned off. Ask a teacher to add you.")
+            if result == "limited":
+                raise RequestError(429, "Too many attempts. Try again in 15 minutes.",
+                                   (("Retry-After", str(auth.LOGIN_WINDOW)),))
+            if result == "invalid":
+                raise RequestError(401, "The registration code is incorrect.")
+            if result == "exists":
+                raise RequestError(409, "This email already has an account. Sign in, or ask a teacher to reset the password.")
+            auth.sign_out(db, token)
+            return json_response({"email": email}, headers=(cookie(new_token, auth.LIFETIME),))
+
+        me = require_staff()
+
+        def teachers_view():
+            return json_response({"teachers": auth.list_staff(db), "me": me,
+                                  "registrationEnabled": auth.registration_enabled(db)})
+
+        if route == "/teachers":
+            if method in ("GET", "HEAD"):
+                return teachers_view()
+            if method == "POST":
+                # Add a teacher, or reset a teacher's password (also signs out their devices).
+                payload = json_body(env)
+                payload = payload if isinstance(payload, dict) else {}
+                email = auth.normalize_email(payload.get("email"))
+                password = payload.get("password")
+                if not email:
+                    raise RequestError(400, "Enter a valid email.")
+                if not auth.valid_password(password):
+                    raise RequestError(400, "Use a password of 12 to 256 characters.")
+                auth.set_staff(db, email, password)
+                headers = ()
+                if email == me:
+                    # Changing your own password keeps this device signed in.
+                    with library.transaction(db, write=True):
+                        headers = (cookie(auth.create_session(db, email), auth.LIFETIME),)
+                status, response_headers, body = teachers_view()
+                return status, [*response_headers, *headers], body
+            raise RequestError(405, "Use GET or POST.", (("Allow", "GET, HEAD, POST"),))
+        if route.startswith("/teachers/") and method == "DELETE":
+            email = auth.normalize_email(unquote(route[len("/teachers/"):]))
+            result = auth.remove_staff(db, email, me) if email else "missing"
+            if result == "self":
+                raise RequestError(400, "You can't remove your own account. Ask another teacher.")
+            if result == "missing":
+                raise RequestError(404, "That teacher was not found.")
+            return teachers_view()
+        if route == "/registration-code" and method == "PUT":
+            payload = json_body(env)
+            code = payload.get("code") if isinstance(payload, dict) else None
+            if code is not None and not auth.valid_code(code):
+                raise RequestError(400, "Use a registration code of 8 to 128 characters.")
+            auth.set_registration_code(db, code)
+            return teachers_view()
+
         if route.startswith("/media/") and method in ("GET", "HEAD"):
             return get_media(db, env, route[len("/media/"):], public=False)
         if route == "/draft" and method in ("GET", "HEAD"):

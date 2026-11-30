@@ -35,6 +35,13 @@ export function createHttpApi(base = "/api/staff") {
     saveSettings: settings => request("/settings", { method: "PUT", body: settings }),
     publish: ({ allowIncomplete = false } = {}) =>
       request("/publish", { method: "POST", body: allowIncomplete ? { allowIncomplete: true } : undefined }),
+    // Teacher accounts (Builder 4: register with centre code, teachers manage teachers).
+    getRegistration: () => request("/register"),
+    register: (email, password, code) => request("/register", { method: "POST", body: { email, password, code } }),
+    listTeachers: () => request("/teachers"),
+    saveTeacher: (email, password) => request("/teachers", { method: "POST", body: { email, password } }),
+    removeTeacher: email => request("/teachers/" + encodeURIComponent(email), { method: "DELETE" }),
+    setRegistrationCode: code => request("/registration-code", { method: "PUT", body: { code } }),
     getBackup: () => request("/backup"),
     restoreBackup: backup => request("/backup", { method: "POST", body: backup }),
   };

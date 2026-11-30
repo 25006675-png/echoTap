@@ -182,3 +182,10 @@ form[data-form="card"] .operations { margin-top: 0; }
 .password-field input { padding-right: 60px; }
 .password-field .reveal { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 48px; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .password-field .reveal:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Teacher accounts (register + Manage Teachers) */
+.register-hint { margin: 24px 0 8px; text-align: center; }
+.teachers { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.teachers li { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow-wrap: anywhere; }
+.teachers li small { display: block; margin-top: 2px; }
+section.box { padding: 16px; margin-top: 20px; }
+section.box > small { display: block; margin-top: 8px; }

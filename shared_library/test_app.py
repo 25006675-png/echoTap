@@ -110,6 +110,68 @@ class EchoTapFlowTests(unittest.TestCase):
         status, _, release = self.request("/api/library/latest", origin=None)
         self.assertEqual((status, len(release["cards"])), (200, len(library.DEFAULT_CARDS)))
 
+    def test_register_with_centre_code(self):
+        new = {"email": "new.teacher@example.test", "password": "a long enough password", "code": "centre-code-1"}
+        self.assertEqual(self.request("/api/staff/register")[2], {"enabled": False})
+        self.assertEqual(self.request("/api/staff/register", "POST", body=new)[0], 403)
+
+        with closing(library.connect(self.path)) as db:
+            auth.set_registration_code(db, "centre-code-1")
+        self.assertEqual(self.request("/api/staff/register")[2], {"enabled": True})
+        self.assertEqual(self.request("/api/staff/register", "POST", body={**new, "code": "wrong-code"})[0], 401)
+        self.assertEqual(self.request("/api/staff/register", "POST", body={**new, "password": "short"})[0], 400)
+        self.assertEqual(self.request("/api/staff/register", "POST", body=new, origin=None)[0], 403)
+
+        status, headers, body = self.request("/api/staff/register", "POST", body=new)
+        self.assertEqual((status, body), (200, {"email": new["email"]}))
+        cookie = headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[0], 200)
+        # Registering an existing teacher is refused (use a reset instead).
+        self.assertEqual(self.request("/api/staff/register", "POST", body={**new, "email": EMAIL})[0], 409)
+
+        with closing(library.connect(self.path)) as db:
+            auth.set_registration_code(db, None)
+        self.assertEqual(self.request("/api/staff/register", "POST",
+                                      body={**new, "email": "third@example.test"})[0], 403)
+
+    def test_teachers_add_reset_and_remove_teachers(self):
+        cookie = self.sign_in().split(";")[0]
+        other = "second.teacher@example.test"
+        self.assertEqual(self.request("/api/staff/teachers")[0], 401)
+        status, _, view = self.request("/api/staff/teachers", cookie=cookie)
+        self.assertEqual((status, view["teachers"], view["me"]), (200, [EMAIL], EMAIL))
+
+        status, _, view = self.request("/api/staff/teachers", "POST", cookie=cookie,
+                                       body={"email": other, "password": "first password 123"})
+        self.assertEqual((status, view["teachers"]), (200, sorted([EMAIL, other])))
+        other_cookie = self.request("/api/staff/session", "POST",
+                                    body={"email": other, "password": "first password 123"})[1]["Set-Cookie"].split(";")[0]
+
+        # Resetting a password signs that teacher out everywhere.
+        self.assertEqual(self.request("/api/staff/teachers", "POST", cookie=cookie,
+                                      body={"email": other, "password": "second password 456"})[0], 200)
+        self.assertEqual(self.request("/api/staff/draft", cookie=other_cookie)[0], 401)
+
+        # Changing your own password keeps you signed in with a fresh session.
+        status, headers, _ = self.request("/api/staff/teachers", "POST", cookie=cookie,
+                                          body={"email": EMAIL, "password": "my new password 789"})
+        self.assertEqual(status, 200)
+        cookie = headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[0], 200)
+
+        self.assertEqual(self.request(f"/api/staff/teachers/{EMAIL}", "DELETE", cookie=cookie)[0], 400)
+        status, _, view = self.request(f"/api/staff/teachers/{other}", "DELETE", cookie=cookie)
+        self.assertEqual((status, view["teachers"]), (200, [EMAIL]))
+        self.assertEqual(self.request(f"/api/staff/teachers/{other}", "DELETE", cookie=cookie)[0], 404)
+
+        status, _, view = self.request("/api/staff/registration-code", "PUT", cookie=cookie,
+                                       body={"code": "centre-code-2"})
+        self.assertEqual((status, view["registrationEnabled"]), (200, True))
+        self.assertEqual(self.request("/api/staff/registration-code", "PUT", cookie=cookie,
+                                      body={"code": "short"})[0], 400)
+        status, _, view = self.request("/api/staff/registration-code", "PUT", cookie=cookie, body={"code": None})
+        self.assertEqual((status, view["registrationEnabled"]), (200, False))
+
     def test_staff_publish_and_retrieve_on_another_device(self):
         cookie = self.sign_in().split(";")[0]
         files = {"image": ("image/png", PNG), "audioMs": ("audio/wav", recording(128)),
