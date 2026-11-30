@@ -42,6 +42,10 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
   let category = "learn";
   let busy = false;
   let disposed = false;
+  // Teacher accounts: sign-in vs. register screen, and the Manage Teachers data.
+  let authView = "login";
+  let registrationOpen = false;
+  let teachers = null;
   const previews = new Map();
 
   function clearPreviews() {
@@ -62,15 +66,58 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
     output.className = error ? "error" : "notice";
   }
 
+  function passwordField(label, name, autocomplete, extra = "") {
+    return '<label>' + label + '<span class="password-field"><input name="' + name + '" type="password" autocomplete="'
+      + autocomplete + '" required' + extra + '>'
+      + '<button type="button" class="reveal" data-action="toggle-password" aria-label="Show password" aria-pressed="false">'
+      + eyeIcon(false) + '</button></span></label>';
+  }
+
   function render() {
+    if (!staff && authView === "register") {
+      frame(header("Register as a teacher", "show-login")
+        + '<p class="intro">Use this if you are a centre teacher without an account. You need the centre registration code.</p>'
+        + '<form data-form="register"><label>Email<input name="email" type="email" autocomplete="username" required></label>'
+        + passwordField("Password (at least 12 characters)", "password", "new-password", ' minlength="12" maxlength="256"')
+        + passwordField("Confirm password", "confirm", "new-password", ' minlength="12" maxlength="256"')
+        + passwordField("Centre registration code", "code", "off", ' maxlength="128"')
+        + '<button class="primary">Register and sign in</button></form>'
+        + '<button class="secondary wide" data-action="show-login">Back to sign in</button>');
+      return;
+    }
     if (!staff) {
       frame(header("Staff sign-in", "home")
         + (demo ? '<p class="note">Demo login: demo@echotap.example / echotap-demo</p>' : "")
         + '<form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label>'
-        + '<label>Password<span class="password-field"><input name="password" type="password" autocomplete="current-password" required>'
-        + '<button type="button" class="reveal" data-action="toggle-password" aria-label="Show password" aria-pressed="false">'
-        + eyeIcon(false) + '</button></span></label>'
-        + '<button class="primary">Sign in</button></form>');
+        + passwordField("Password", "password", "current-password")
+        + '<button class="primary">Sign in</button></form>'
+        + (registrationOpen ? '<p class="register-hint">New teacher, or everyone locked out?</p>'
+          + '<button class="secondary wide" data-action="show-register">Register with the centre code</button>' : ''));
+      return;
+    }
+    if (view === "teachers" && teachers) {
+      frame(header("Manage Teachers", "controls")
+        + '<p class="intro">Everyone listed here can edit and publish cards.</p>'
+        + '<section><h2>Teachers</h2><ul class="teachers">' + teachers.teachers.map(email =>
+          '<li><div><strong>' + escape(email) + '</strong>' + (email === teachers.me ? '<small>You</small>' : '') + '</div>'
+          + '<div class="action-pair"><button class="secondary" data-action="reset-teacher" data-id="' + escape(email) + '">'
+          + (email === teachers.me ? 'Change password' : 'Reset password') + '</button>'
+          + (email === teachers.me ? '' : '<button class="secondary danger-text" data-action="remove-teacher" data-id="'
+            + escape(email) + '">Remove</button>') + '</div></li>').join("") + '</ul></section>'
+        + '<section class="box"><h2>Add a teacher</h2>'
+        + '<form data-form="add-teacher"><label>Email<input name="email" type="email" autocomplete="off" required></label>'
+        + passwordField("Temporary password (at least 12 characters)", "password", "new-password", ' minlength="12" maxlength="256"')
+        + '<button class="primary">Add Teacher</button></form>'
+        + '<small>Give the password to them in person. They can change it here after signing in.</small></section>'
+        + '<section class="box"><h2>Centre registration code</h2>'
+        + '<p><strong>' + (teachers.registrationEnabled ? 'On' : 'Off') + '</strong> · Lets a centre teacher register '
+        + 'from the sign-in page if every teacher is locked out. Keep the code private.</p>'
+        + '<form data-form="register-code">' + passwordField(teachers.registrationEnabled ? "New code" : "Code (at least 8 characters)",
+          "code", "off", ' minlength="8" maxlength="128"')
+        + '<button class="primary">' + (teachers.registrationEnabled ? 'Change Code' : 'Turn On Registration') + '</button></form>'
+        + (teachers.registrationEnabled ? '<button class="secondary wide danger-text" data-action="disable-register">Turn Off Registration</button>' : '')
+        + '</section>'
+        + '<footer><button class="secondary wide" data-action="controls">Done — Return to Teacher Controls</button></footer>');
       return;
     }
     if (!draft) {
@@ -136,7 +183,8 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       + '<button class="secondary" data-action="count" data-id="1" aria-label="Increase picture count"'
       + (count >= 4 ? ' disabled' : '') + '>＋</button></div></section>'
       + '<section><h2>Content &amp; Maintenance</h2>' + link("cards", "manage", "Manage Cards", "Choose, add, edit &amp; organize<br>picture and audio cards.")
-      + link("backup-view", "backup", "Backup / Restore", demo ? "Export or import content<br>stored in this browser." : "Export a copy of shared content.") + '</section>'
+      + link("backup-view", "backup", "Backup / Restore", demo ? "Export or import content<br>stored in this browser." : "Export a copy of shared content.")
+      + (api.listTeachers ? link("teachers", "manage", "Manage Teachers", "Add teachers, reset passwords<br>&amp; the centre code.") : '') + '</section>'
       + '<footer><button class="primary" data-action="home">' + icon("home-white") + 'Done - Return Home</button></footer>'
       + '<details class="operations"><summary>Publishing &amp; account settings</summary><div class="note"><p>'
       + (draft.dirty ? 'Unpublished changes. ' : '') + (draft.latestRelease ? 'Published version ' + escape(draft.latestRelease.version) : 'Nothing published yet')
@@ -308,7 +356,9 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
     try {
       await action();
     } catch (error) {
-      if (error.status === 401) {
+      // A signed-in session ended: go back to sign-in. (A wrong password or code
+      // on the sign-in/register form also returns 401, but keeps what was typed.)
+      if (error.status === 401 && staff) {
         staff = null;
         draft = null;
         view = "controls";
@@ -329,6 +379,27 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       if (form.dataset.form === "login") {
         staff = await api.signIn(values.get("email").trim(), values.get("password"));
         await fetchDraft();
+        return;
+      }
+      if (form.dataset.form === "register") {
+        if (values.get("password") !== values.get("confirm")) throw new Error("The two passwords don’t match.");
+        staff = await api.register(values.get("email").trim(), values.get("password"), values.get("code"));
+        authView = "login";
+        await fetchDraft();
+        notify("Welcome! Your teacher account is ready.");
+        return;
+      }
+      if (form.dataset.form === "add-teacher") {
+        const email = values.get("email").trim();
+        teachers = await api.saveTeacher(email, values.get("password"));
+        render();
+        notify("Teacher added: " + email + ". Give them the password in person.");
+        return;
+      }
+      if (form.dataset.form === "register-code") {
+        teachers = await api.setRegistrationCode(values.get("code"));
+        render();
+        notify("Registration code saved. Share it only with centre staff.");
         return;
       }
       if (form.dataset.form === "settings") {
@@ -386,6 +457,54 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       button.innerHTML = eyeIcon(show);
       input.focus();
       return;
+    }
+    if (action === "show-register" || action === "show-login") {
+      authView = action === "show-register" ? "register" : "login";
+      render();
+      return;
+    }
+    if (action === "teachers") {
+      return run(async () => {
+        teachers = await api.listTeachers();
+        view = "teachers";
+        render();
+      });
+    }
+    if (action === "reset-teacher") {
+      return run(async () => {
+        const self = id === teachers.me;
+        const pending = modal(app, {
+          title: self ? "Change your password" : "Reset password",
+          body: '<p>' + (self ? 'Choose a new password for ' : 'Set a new password for ') + '<strong>' + escape(id) + '</strong>.'
+            + (self ? '' : ' They will be signed out on every device. Give them the new password in person.') + '</p>'
+            + '<label>New password (at least 12 characters)<input data-new-password type="password" minlength="12" maxlength="256" autocomplete="new-password"></label>',
+          buttons: [["cancel", "Cancel", "secondary"], ["save", "Save Password", "primary"]],
+          sideBySide: true,
+        });
+        const input = app.querySelector("dialog:last-of-type [data-new-password]");
+        const password = (await pending) === "save" ? input.value : null;
+        if (password === null) return;
+        if (password.length < 12) throw new Error("Use a password of at least 12 characters.");
+        teachers = await api.saveTeacher(id, password);
+        render();
+        notify(self ? "Your password has been changed." : "Password reset for " + id + ".");
+      });
+    }
+    if (action === "remove-teacher") {
+      if (!confirm("Remove " + id + "? They will no longer be able to sign in.")) return;
+      return run(async () => {
+        teachers = await api.removeTeacher(id);
+        render();
+        notify(id + " was removed.");
+      });
+    }
+    if (action === "disable-register") {
+      if (!confirm("Turn off registration? Nobody will be able to register with the centre code until it is turned on again.")) return;
+      return run(async () => {
+        teachers = await api.setRegistrationCode(null);
+        render();
+        notify("Registration is turned off.");
+      });
     }
     if (["cards", "settings", "controls", "backup-view", "category"].includes(action)) {
       if (action === "category") category = id;
@@ -450,7 +569,10 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
         await api.signOut();
         staff = null;
         draft = null;
+        teachers = null;
         view = "controls";
+        authView = "login";
+        await checkRegistration();
         render();
       }
       if (action === "delete") {
@@ -479,7 +601,19 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       throw error;
     }
     if (staff) await fetchDraft();
-    else render();
+    else {
+      await checkRegistration();
+      render();
+    }
+  }
+
+  /** Show the Register button on the sign-in page only when the centre code is turned on. */
+  async function checkRegistration() {
+    try {
+      registrationOpen = Boolean(api.getRegistration && (await api.getRegistration())?.enabled);
+    } catch {
+      registrationOpen = false;
+    }
   }
 
   run(start);

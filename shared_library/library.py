@@ -35,6 +35,10 @@ DEFAULT_CARDS = [
 ]
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS config (
+    key TEXT PRIMARY KEY,
+    value BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS staff (
     email TEXT PRIMARY KEY,
     salt BLOB NOT NULL,

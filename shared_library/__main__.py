@@ -17,6 +17,9 @@ def main():
     add.add_argument("email")
     revoke = commands.add_parser("revoke-staff", help="Remove staff access and invalidate their sessions")
     revoke.add_argument("email")
+    commands.add_parser("set-register-code",
+                        help="Set the centre code that lets new teachers register (if everyone is locked out)")
+    commands.add_parser("disable-register", help="Turn off teacher registration")
     backup = commands.add_parser("backup-db", help="Create a private SQLite snapshot for full server recovery")
     backup.add_argument("destination", type=Path)
     args = parser.parse_args()
@@ -39,6 +42,22 @@ def main():
             args.destination.unlink()
             raise
         print("Database backup saved.")
+        return
+
+    if args.command in ("set-register-code", "disable-register"):
+        library.initialize(path)
+        with closing(library.connect(path)) as db:
+            if args.command == "disable-register":
+                auth.set_registration_code(db, None)
+                print("Teacher registration is turned off.")
+                return
+            code = getpass.getpass("Centre registration code: ")
+            if not auth.valid_code(code):
+                parser.error("Use a registration code of 8 to 128 characters.")
+            if code != getpass.getpass("Confirm code: "):
+                parser.error("Codes did not match.")
+            auth.set_registration_code(db, code)
+            print("Teacher registration is on. Share the code only with the centre.")
         return
 
     email = auth.normalize_email(args.email)
