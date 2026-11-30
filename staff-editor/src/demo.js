@@ -1,4 +1,4 @@
-import { starter } from "./ui.js";
+import { missingMedia, starter } from "./ui.js";
 
 const storageKey = "echotap-staff-demo-v1";
 const sessionKey = storageKey + "-session";
@@ -89,13 +89,15 @@ export function createDemoApi() {
       persist(draft);
       return draft;
     },
-    async publish() {
+    async publish({ allowIncomplete = false } = {}) {
       requireSession();
       const draft = readDraft();
       const cards = draft.cards.filter(card => card.visible).sort((a, b) => a.order - b.order);
       if (!cards.length) throw new Error("Make at least one card visible before publishing.");
-      const incomplete = cards.find(card => !card.image || !card.audioMs || !card.audioZh);
-      if (incomplete) throw new Error("Add a picture and both recordings for “" + incomplete.labelMs + "”, or hide it.");
+      const incomplete = missingMedia(cards);
+      if (incomplete.length && !allowIncomplete) {
+        throw Object.assign(new Error("Some cards are missing a picture or recording."), { status: 409, incomplete });
+      }
       draft.latestRelease = {
         version: (draft.latestRelease?.version ?? 0) + 1,
         publishedAt: new Date().toISOString(),

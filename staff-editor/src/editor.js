@@ -1,4 +1,4 @@
-import { art, cardTitle, escape, header, icon, mediaUrl, modal } from "./ui.js";
+import { art, cardTitle, describeMissing, escape, header, icon, mediaUrl, missingMedia, modal } from "./ui.js";
 const stylesheet = new URL("./editor.css", import.meta.url).href;
 const mediaFields = [
   ["image", "Picture", "image/png,image/jpeg,image/webp", "image"],
@@ -176,6 +176,50 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
     const form = app.querySelector("form");
     form.card = card;
     form.initial = [...new FormData(form)];
+  }
+
+  /**
+   * Reminds the teacher once about visible cards without a picture or recording.
+   * Resolves true only when the teacher ticks the box and chooses to publish anyway.
+   */
+  async function confirmIncomplete(incomplete) {
+    const pending = modal(app, {
+      title: "Some cards are not finished",
+      body: '<p>These cards will show on students’ devices without the items listed:</p><ul class="missing-list">'
+        + incomplete.map(card => '<li><strong>' + escape(cardTitle(card)) + '</strong><br><small>No '
+          + escape(describeMissing(card.missing)) + '</small></li>').join("")
+        + '</ul><p>Go back to add them, or publish now and add them later.</p>'
+        + '<label class="check"><input type="checkbox" data-confirm-incomplete> '
+        + 'I understand. Publish these cards without the missing picture or recording.</label>',
+      buttons: [["cancel", "Go Back and Add Them", "secondary"], ["publish", "Publish Anyway", "primary"]],
+    });
+    const box = app.querySelector("dialog:last-of-type");
+    const tick = box.querySelector("[data-confirm-incomplete]");
+    const proceed = box.querySelector('button[value="publish"]');
+    proceed.disabled = true;
+    tick.addEventListener("change", () => { proceed.disabled = !tick.checked; });
+    return (await pending) === "publish" && tick.checked;
+  }
+
+  async function publishChanges() {
+    const incomplete = missingMedia(draft.cards);
+    let options = {};
+    if (incomplete.length) {
+      if (!(await confirmIncomplete(incomplete))) return;
+      options = { allowIncomplete: true };
+    } else if (!confirm("Publish these changes to EchoTap devices?")) {
+      return;
+    }
+    try {
+      draft = await api.publish(options);
+    } catch (error) {
+      // The server is the final check; show the same reminder if it finds cards this view missed.
+      if (error.status !== 409 || !Array.isArray(error.incomplete) || options.allowIncomplete) throw error;
+      if (!(await confirmIncomplete(error.incomplete))) return;
+      draft = await api.publish({ allowIncomplete: true });
+    }
+    render();
+    notify("Published version " + draft.latestRelease.version + ".");
   }
 
   function validMedia(file, accept) {
@@ -372,7 +416,7 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
     if (action === "retry") return run(fetchDraft);
     if (action === "restart") return run(start);
     if (action === "delete" && !confirm("Delete this card from the draft?")) return;
-    if (action === "publish" && !confirm("Publish these changes to EchoTap devices?")) return;
+    if (action === "publish") return run(publishChanges);
 
     run(async () => {
       if (action === "language" || action === "count") {
@@ -393,11 +437,6 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
         draft = await api.deleteCard(id);
         render();
         notify("Card removed from the draft.");
-      }
-      if (action === "publish") {
-        draft = await api.publish();
-        render();
-        notify("Published version " + draft.latestRelease.version + ".");
       }
       if (action === "backup") {
         const data = await api.getBackup();

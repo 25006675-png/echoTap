@@ -90,6 +90,26 @@ class EchoTapFlowTests(unittest.TestCase):
         self.assertEqual((status, body), (200, {"email": EMAIL}))
         return headers["Set-Cookie"]
 
+    def test_publish_reminds_about_missing_media_until_teacher_confirms(self):
+        cookie = self.sign_in().split(";")[0]
+        # The starter cards have labels but no pictures or recordings yet.
+        status, _, body = self.request("/api/staff/publish", "POST", cookie=cookie)
+        self.assertEqual(status, 409)
+        self.assertEqual(len(body["incomplete"]), len(library.DEFAULT_CARDS))
+        self.assertEqual(body["incomplete"][0]["missing"], ["image", "audioMs", "audioZh"])
+        self.assertEqual(self.request("/api/library/latest", origin=None)[0], 204)
+
+        status, _, body = self.request("/api/staff/publish", "POST", cookie=cookie,
+                                       body={"allowIncomplete": False})
+        self.assertEqual(status, 409)
+
+        status, _, draft = self.request("/api/staff/publish", "POST", cookie=cookie,
+                                        body={"allowIncomplete": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(draft["latestRelease"]["version"], 1)
+        status, _, release = self.request("/api/library/latest", origin=None)
+        self.assertEqual((status, len(release["cards"])), (200, len(library.DEFAULT_CARDS)))
+
     def test_staff_publish_and_retrieve_on_another_device(self):
         cookie = self.sign_in().split(";")[0]
         files = {"image": ("image/png", PNG), "audioMs": ("audio/wav", recording(128)),

@@ -176,3 +176,5 @@ form[data-form="card"] { gap: 11px; }
 form[data-form="card"] footer { padding-top: 10px; }
 form[data-form="card"] .operations { margin-top: 0; }
 .simulation-label { font-size: 11px; font-weight: 650; color: var(--ink); }
+.missing-list { margin: 0 0 16px; padding-left: 20px; max-height: 30dvh; overflow: auto; }
+.missing-list li { margin-bottom: 8px; }

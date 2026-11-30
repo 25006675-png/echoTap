@@ -240,7 +240,10 @@ def create_app(path=None, origin=None):
         if route == "/settings" and method == "PUT":
             return mutate(library.save_settings, library.settings_fields(json_body(env)))
         if route == "/publish" and method == "POST":
-            return mutate(library.publish)
+            # Optional JSON body {"allowIncomplete": true} after the teacher ticks the confirmation box.
+            options = json_body(env) if env.get("CONTENT_LENGTH", "0") not in ("", "0") else {}
+            allow = isinstance(options, dict) and options.get("allowIncomplete") is True
+            return mutate(library.publish, allow)
         if route == "/backup":
             if method in ("GET", "HEAD"):
                 with library.transaction(db):
@@ -273,6 +276,8 @@ def create_app(path=None, origin=None):
             status, headers, body = dispatch(env, method)
         except RequestError as error:
             status, headers, body = json_response({"message": error.message}, error.status, error.headers)
+        except library.IncompleteCards as error:
+            status, headers, body = json_response({"message": str(error), "incomplete": error.cards}, 409)
         except InvalidContent as error:
             status, headers, body = json_response({"message": str(error)}, 400)
         except sqlite3.OperationalError as error:

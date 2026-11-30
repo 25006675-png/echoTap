@@ -12,7 +12,7 @@ export function createHttpApi(base = "/api/staff") {
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
       const message = typeof detail.message === "string" ? detail.message : "Request failed. Try again.";
-      throw Object.assign(new Error(message), { status: response.status });
+      throw Object.assign(new Error(message), { status: response.status, incomplete: detail.incomplete });
     }
     return response.status === 204 ? null : response.json();
   }
@@ -33,7 +33,8 @@ export function createHttpApi(base = "/api/staff") {
     },
     deleteCard: id => request("/cards/" + encodeURIComponent(id), { method: "DELETE" }),
     saveSettings: settings => request("/settings", { method: "PUT", body: settings }),
-    publish: () => request("/publish", { method: "POST" }),
+    publish: ({ allowIncomplete = false } = {}) =>
+      request("/publish", { method: "POST", body: allowIncomplete ? { allowIncomplete: true } : undefined }),
     getBackup: () => request("/backup"),
     restoreBackup: backup => request("/backup", { method: "POST", body: backup }),
   };

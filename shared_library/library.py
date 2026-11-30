@@ -212,7 +212,21 @@ def save_settings(db, settings):
                    (json.dumps(settings),))
 
 
-def publish(db):
+class IncompleteCards(InvalidContent):
+    """Visible cards lack a picture or recording and the teacher has not agreed to publish anyway."""
+
+    def __init__(self, cards):
+        super().__init__("Some cards are missing a picture or recording. Add them, or tick the box to publish anyway.")
+        self.cards = cards
+
+
+def missing_media(cards):
+    return [{"id": card["id"], "labelMs": card.get("labelMs", ""), "labelZh": card.get("labelZh", ""),
+             "missing": [key for key in FIELDS if not card.get(key)]}
+            for card in cards if any(not card.get(key) for key in FIELDS)]
+
+
+def publish(db, allow_incomplete=False):
     cards, settings, dirty = read_draft(db)
     if not dirty:
         return
@@ -220,7 +234,11 @@ def publish(db):
                      key=lambda card: (card["order"], card["id"]))
     if not visible:
         raise InvalidContent("Make at least one card visible before publishing.")
-    # 去掉强制校验图片和双语音频的逻辑，仅对实际存在的媒体字段标记 published = 1
+    # Teachers are reminded about cards without a picture or recording and must
+    # explicitly confirm before such cards are published.
+    incomplete = missing_media(visible)
+    if incomplete and not allow_incomplete:
+        raise IncompleteCards(incomplete)
     db.executemany("UPDATE media SET published = 1 WHERE id = ?",
                    ((card[key],) for card in visible for key in FIELDS if key in card))
     db.execute("INSERT INTO releases(published_at, cards, settings) VALUES (?, ?, ?)",
