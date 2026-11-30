@@ -189,3 +189,4 @@ form[data-form="card"] .operations { margin-top: 0; }
 .teachers li small { display: block; margin-top: 2px; }
 section.box { padding: 16px; margin-top: 20px; }
 section.box > small { display: block; margin-top: 8px; }
+.signed-in { margin: 16px 0 8px; text-align: center; overflow-wrap: anywhere; }

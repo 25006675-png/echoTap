@@ -185,7 +185,9 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       + '<section><h2>Content &amp; Maintenance</h2>' + link("cards", "manage", "Manage Cards", "Choose, add, edit &amp; organize<br>picture and audio cards.")
       + link("backup-view", "backup", "Backup / Restore", demo ? "Export or import content<br>stored in this browser." : "Export a copy of shared content.")
       + (api.listTeachers ? link("teachers", "manage", "Manage Teachers", "Add teachers, reset passwords<br>&amp; the centre code.") : '') + '</section>'
-      + '<footer><button class="primary" data-action="home">' + icon("home-white") + 'Done - Return Home</button></footer>'
+      + '<footer><button class="primary" data-action="home">' + icon("home-white") + 'Done - Return Home</button>'
+      + '<p class="signed-in">Signed in as <strong>' + escape(staff?.email ?? "") + '</strong></p>'
+      + '<button class="secondary wide" data-action="logout">Sign out</button></footer>'
       + '<details class="operations"><summary>Publishing &amp; account settings</summary><div class="note"><p>'
       + (draft.dirty ? 'Unpublished changes. ' : '') + (draft.latestRelease ? 'Published version ' + escape(draft.latestRelease.version) : 'Nothing published yet')
       + '.</p><button class="primary" data-action="publish"' + (!draft.dirty ? ' disabled' : '') + '>Publish Changes</button>'
