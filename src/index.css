@@ -409,3 +409,29 @@ body,
   font-weight: 700;
   color: #2c3531;
 }
+/* ================= Offline / update status (Builder 4) ================= */
+.sync-status {
+  margin: 4px auto 16px;
+  padding: 6px 12px;
+  width: fit-content;
+  max-width: 90%;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: #48544d;
+  background: #f0efe9;
+  border: 1px solid #d5d3ca;
+}
+
+.sync-status.ok {
+  color: #2c543b;
+  background: #e8f2ea;
+  border-color: #b9d4c0;
+}
+
+.sync-status.warn {
+  color: #6b4b12;
+  background: #fbf1dc;
+  border-color: #e6cf9c;
+}

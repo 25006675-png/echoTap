@@ -1,9 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppSettings, Card, ScreenName } from './types/echotap';
 import { MOCK_CARDS } from './data/mockCards';
 import { stopAudio } from './services/audioService';
+import { startLibrarySync } from './services/librarySync';
+import type { LocalRelease, PublishedCard, SyncStatus } from './services/librarySync';
 import { HomeScreen } from './components/student/HomeScreen';
 import { CardGridScreen } from './components/student/CardGridScreen';
+import { SyncStatusBadge } from './components/student/SyncStatusBadge';
+
+/** Map a published card (shared library format) to the student app's card format. */
+function toStudentCard(item: PublishedCard): Card {
+  const fallback = MOCK_CARDS.find((m) => m.id === item.id);
+  const extra = item as PublishedCard & Partial<Card>;
+  return {
+    id: item.id,
+    mode: item.mode,
+    category: extra.category ?? fallback?.category ?? 'needs',
+    labelBM: item.labelMs ?? fallback?.labelBM ?? '',
+    labelZH: item.labelZh ?? fallback?.labelZH ?? '',
+    sentenceBM: extra.sentenceBM ?? fallback?.sentenceBM ?? item.labelMs ?? '',
+    sentenceZH: extra.sentenceZH ?? fallback?.sentenceZH ?? item.labelZh ?? '',
+    // Media fields already point at files saved on this device.
+    image: item.image || fallback?.image || '',
+    audioBM: item.audioMs ?? '',
+    audioZH: item.audioZh ?? '',
+    order: item.order ?? 1,
+    visible: item.visible ?? true,
+  };
+}
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenName>('home');
@@ -13,53 +37,26 @@ export default function App() {
     volume: 0.85,
     visibleCount: 4,
   });
+  const [sync, setSync] = useState<SyncStatus>({ state: 'loading', version: null });
+  const appliedVersion = useRef<number | null>(null);
 
   useEffect(() => {
-    fetch('/api/library/latest', { credentials: 'omit', cache: 'no-store' })
-      .then((res) => (res.status === 204 || !res.ok ? null : res.json()))
-      .then((release) => {
-        if (!release || !Array.isArray(release.cards) || release.cards.length === 0) return;
+    return startLibrarySync((status: SyncStatus, release: LocalRelease | null) => {
+      setSync(status);
+      if (!release || release.version === appliedVersion.current) return;
+      appliedVersion.current = release.version;
+      setCards(release.cards.map(toStudentCard));
 
-        const mappedCards: Card[] = release.cards.map((item: any) => {
-          const fallback = MOCK_CARDS.find((m) => m.id === item.id);
-          const rawImage = item.image || item.imageUrl || '';
-          const resolvedImage = rawImage
-            ? rawImage.startsWith('/') || rawImage.startsWith('http') || rawImage.startsWith('data:')
-              ? rawImage
-              : `/api/library/media/${rawImage}`
-            : fallback?.image || '';
-
-          return {
-            id: item.id,
-            mode: item.mode,
-            category: item.category ?? fallback?.category ?? 'needs',
-            labelBM: item.labelBM ?? item.labelMs ?? fallback?.labelBM ?? '',
-            labelZH: item.labelZH ?? item.labelZh ?? fallback?.labelZH ?? '',
-            sentenceBM: item.sentenceBM ?? fallback?.sentenceBM ?? item.labelMs ?? '',
-            sentenceZH: item.sentenceZH ?? fallback?.sentenceZH ?? item.labelZh ?? '',
-            image: resolvedImage,
-            audioBM: item.audioBM ?? item.audioMs ?? '',
-            audioZH: item.audioZH ?? item.audioZh ?? '',
-            order: item.order ?? 1,
-            visible: item.visible ?? true,
-          };
-        });
-
-        setCards(mappedCards);
-
-        if (release.settings) {
-          setSettings((prev) => ({
-            ...prev,
-            lang: release.settings.defaultLanguage === 'zh' ? 'zh' : 'bm',
-            visibleCount: release.settings.visibleCardLimit ?? prev.visibleCount,
-            volume:
-              typeof release.settings.volume === 'number'
-                ? release.settings.volume / 100
-                : prev.volume,
-          }));
-        }
-      })
-      .catch(() => {});
+      // Apply the published settings when a new version arrives, not on every check,
+      // so a student's language choice is not reset while they are using the app.
+      const published = release.settings ?? {};
+      setSettings((prev) => ({
+        ...prev,
+        lang: published.defaultLanguage === 'zh' ? 'zh' : 'bm',
+        visibleCount: published.visibleCardLimit ?? prev.visibleCount,
+        volume: typeof published.volume === 'number' ? published.volume / 100 : prev.volume,
+      }));
+    });
   }, []);
 
   const handleNavigate = (next: ScreenName) => {
@@ -73,7 +70,12 @@ export default function App() {
 
   return (
     <div id="app">
-      {screen === 'home' && <HomeScreen onNavigate={handleNavigate} />}
+      {screen === 'home' && (
+        <>
+          <HomeScreen onNavigate={handleNavigate} />
+          <SyncStatusBadge status={sync} />
+        </>
+      )}
 
       {(screen === 'learn' || screen === 'express') && (
         <CardGridScreen
