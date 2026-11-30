@@ -239,7 +239,8 @@ export function checkForUpdate(): Promise<void> {
     try {
       const manifest = await fetchManifest();
       if (!manifest) {
-        setStatus({ state: active ? 'up-to-date' : 'empty' });
+        // Reached the library, but teachers have not published anything yet.
+        setStatus({ state: 'up-to-date', version: active?.version ?? null });
         return;
       }
       if (active?.version !== manifest.version) await downloadAndSwitch(manifest);
