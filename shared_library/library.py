@@ -264,6 +264,6 @@ def validate_backup(value):
 def restore_backup(db, cards, settings):
     restored = []
     for card, files in cards:
-        restored.append({*card, *{key: store_media(db, file) for key, file in files.items()}})
+        restored.append({**card, **{key: store_media(db, file) for key, file in files.items()}})
     write_cards(db, restored)
     save_settings(db, settings)
