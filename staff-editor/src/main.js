@@ -23,9 +23,10 @@ function openStaff() {
   unmount = mountStaffEditor(root, {
     api,
     demo,
+    // The student app lives at "/" on the same site (served by the shared library
+    // once `npm run build` has produced dist/, or by the Vite dev server).
     onHome: () => {
-      window.location.href =
-        location.port === "8000" ? "http://localhost:5173/" : "/";
+      window.location.href = "/";
     },
   });
 }

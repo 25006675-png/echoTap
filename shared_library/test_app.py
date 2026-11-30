@@ -272,7 +272,34 @@ class EchoTapFlowTests(unittest.TestCase):
             db.execute("DELETE FROM staff WHERE email = ?", (EMAIL,))
         self.assertEqual(self.request("/api/staff/draft", cookie=cookie)[0], 401)
 
+    def use_student_dir(self, path):
+        from . import app as app_module
+        original = app_module.STUDENT_ROOT
+        app_module.STUDENT_ROOT = Path(path).resolve()
+        self.addCleanup(setattr, app_module, "STUDENT_ROOT", original)
+
+    def test_built_student_app_is_served_at_root(self):
+        with TemporaryDirectory() as built:
+            root = Path(built)
+            (root / "assets").mkdir()
+            (root / "index.html").write_text('<div id="root"></div>', encoding="utf-8")
+            (root / "assets" / "index-abc123.js").write_text("console.log(1)", encoding="utf-8")
+            (root / "sw.js").write_text("// sw", encoding="utf-8")
+            self.use_student_dir(root)
+
+            status, headers, body = self.request("/")
+            self.assertEqual((status, headers["Cache-Control"]), (200, "no-cache"))
+            self.assertIn(b'id="root"', body)
+            status, headers, _ = self.request("/assets/index-abc123.js")
+            self.assertEqual((status, headers["Cache-Control"]), (200, "public, max-age=31536000, immutable"))
+            self.assertEqual(self.request("/sw.js")[1]["Cache-Control"], "no-cache")
+            self.assertIn(b'id="root"', self.request("/learn")[2])
+            self.assertEqual(self.request("/missing.js")[0], 404)
+            self.assertEqual(self.request("/../shared_library/auth.py")[0], 404)
+            self.assertEqual(self.request("/staff-editor")[1]["Location"], "/staff-editor/")
+
     def test_staff_page_and_fetch_adapter_are_served(self):
+        self.use_student_dir(Path(self.path).parent / "no-student-build")
         self.assertEqual(self.request("/")[1]["Location"], "/staff-editor/")
         self.assertIn(b'id="app"', self.request("/staff-editor/")[2])
         self.assertIn(b'"/api/library/latest"', self.request("/staff-editor/src/api.js")[2])

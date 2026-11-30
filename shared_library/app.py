@@ -15,6 +15,9 @@ from .media import BACKUP_LIMIT, FIELDS, FILE_LIMIT, InvalidContent, media_file
 
 LOCAL_ORIGIN = "http://127.0.0.1:8000"
 STATIC_ROOT = Path(__file__).resolve().parent.parent / "staff-editor"
+# Builder 4: the built student app (`npm run build` writes it to dist/).
+STUDENT_ROOT = Path(os.environ.get("ECHOTAP_STUDENT_DIR",
+                                   Path(__file__).resolve().parent.parent / "dist")).resolve()
 STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -22,6 +25,11 @@ STATIC_TYPES = {
     ".png": "image/png",
     ".svg": "image/svg+xml",
     ".woff2": "font/woff2",
+    ".webmanifest": "application/manifest+json",
+    ".json": "application/json",
+    ".ico": "image/x-icon",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
 }
 STAFF = "/api/staff"
 PUBLIC = "/api/library"
@@ -139,19 +147,43 @@ def get_media(db, env, digest, *, public):
 def static_response(env, path, method):
     if method not in ("GET", "HEAD"):
         raise RequestError(405, "Use GET or HEAD.", (("Allow", "GET, HEAD"),))
-    if path in ("/", "/staff-editor"):
-        query = env.get("QUERY_STRING", "")
+    query = env.get("QUERY_STRING", "")
+    student_built = (STUDENT_ROOT / "index.html").is_file()
+    if path == "/staff-editor" or (path == "/" and (not student_built or "staff=1" in query.split("&"))):
         suffix = "?" + query if query and query.isascii() and not any(c in query for c in "\r\n") else ""
         return empty_response(302, (("Location", "/staff-editor/" + suffix),
                                     ("Content-Type", "text/plain; charset=utf-8")))
     if not path.startswith("/staff-editor/"):
-        raise RequestError(404, "Page not found.")
+        if not student_built:
+            raise RequestError(404, "Page not found.")
+        return student_response(path)
     relative = path[len("/staff-editor/"):] or "index.html"
     target = (STATIC_ROOT / relative).resolve()
     content_type = STATIC_TYPES.get(target.suffix)
     if not content_type or STATIC_ROOT not in target.parents or not target.is_file():
         raise RequestError(404, "Page not found.")
     return 200, [("Content-Type", content_type), ("Cache-Control", "no-cache")], target.read_bytes()
+
+
+def student_response(path):
+    """Serve the built student app from dist/, with index.html for app pages."""
+    relative = path.lstrip("/") or "index.html"
+    target = (STUDENT_ROOT / relative).resolve()
+    if STUDENT_ROOT not in target.parents or not target.is_file():
+        if "." in Path(relative).name:
+            raise RequestError(404, "Page not found.")
+        target = STUDENT_ROOT / "index.html"  # Unknown page paths open the app.
+    content_type = STATIC_TYPES.get(target.suffix)
+    if not content_type:
+        raise RequestError(404, "Page not found.")
+    # Built files under /assets/ have unique names, so browsers may keep them.
+    # Everything else (index.html, sw.js, manifest) must be rechecked to get updates.
+    hashed = target.parent == STUDENT_ROOT / "assets"
+    cache = "public, max-age=31536000, immutable" if hashed else "no-cache"
+    headers = [("Content-Type", content_type), ("Cache-Control", cache)]
+    if target.name == "sw.js":
+        headers.append(("Service-Worker-Allowed", "/"))
+    return 200, headers, target.read_bytes()
 
 
 def database_path():
