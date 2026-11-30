@@ -31,6 +31,10 @@
 <h2>2. Only asking for “Malay” (device decides the voice)</h2>
 <div class="box" id="langonly"></div>
 
+<h2>3. Spellings for “Air” (water)</h2>
+<p class="muted">EchoTap now gives the computer voice <code>ayer</code> for the Malay card “Air”. Tap each one and note which sounds like Malay “air”.</p>
+<div class="box" id="spellings"></div>
+
 <h2>All voices on this device</h2>
 <div class="box"><ul id="voices"></ul></div>
 
@@ -59,9 +63,11 @@
     speechSynthesis.speak(u);
   }
 
-  function buttons(target, voice, lang) {
+  var SPELLINGS = ['ayer', 'aier', 'a-yer', "a'ir", 'a ir'];
+
+  function buttons(target, voice, lang, words) {
     target.innerHTML = '';
-    WORDS.forEach(function (word) {
+    (words || WORDS).forEach(function (word) {
       var b = document.createElement('button');
       b.textContent = '▶ ' + word;
       b.onclick = function () { say(word, voice, lang); };
@@ -82,6 +88,8 @@
     var picked = document.getElementById('picked');
     if (ms) buttons(picked, ms); else picked.textContent = 'No Malay or Indonesian voice found.';
     buttons(document.getElementById('langonly'), null, 'ms-MY');
+    var spell = document.getElementById('spellings');
+    if (ms) buttons(spell, ms, null, SPELLINGS); else spell.textContent = 'No Malay or Indonesian voice found.';
     var list = document.getElementById('voices');
     list.innerHTML = '';
     voices.forEach(function (v) {

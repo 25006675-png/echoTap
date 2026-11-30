@@ -4,10 +4,10 @@
  * Card pictures and recordings are NOT handled here: src/services/librarySync.ts
  * keeps them in IndexedDB so versions switch only after a complete download.
  */
-const CACHE = "echotap-app-61b1f4196957";
+const CACHE = "echotap-app-e60cad2d2277";
 const PRECACHE = [
   "/",
-  "/assets/index-Uqzgxfmp.js",
+  "/assets/index-BQNiyr2M.js",
   "/assets/index-D2nubYAj.css",
   "/favicon.svg",
   "/icons/icon-192.png",
