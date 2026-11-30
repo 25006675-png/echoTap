@@ -435,3 +435,50 @@ body,
   background: #fbf1dc;
   border-color: #e6cf9c;
 }
+
+/* ================= Next / Back paging ================= */
+.page-nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.page-nav button {
+  min-height: 56px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.page-nav.green button {
+  background: #ebf2e6;
+  border: 1.5px solid #b8ccb0;
+  color: #1f4833;
+}
+
+.page-nav.blue button {
+  background: #e7f0f8;
+  border: 1.5px solid #b4cde2;
+  color: #23496d;
+}
+
+.page-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.page-count {
+  font-size: 15px;
+  font-weight: 700;
+  color: #48544d;
+  min-width: 44px;
+  text-align: center;
+}
