@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoTap voice check</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 520px; color: #1f2a24; background: #f9f8f3; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 20px 0 8px; }
+  .box { background: #fff; border: 1px solid #d5d3ca; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  button { font: inherit; padding: 10px 14px; margin: 4px 4px 4px 0; border-radius: 10px; border: 1px solid #2c543b; background: #e8f2ea; color: #1e4231; }
+  small, .muted { color: #5c645f; }
+  ul { padding-left: 20px; margin: 0; }
+  code { background: #f0efe9; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>EchoTap voice check</h1>
+<p class="muted">For staff and the build team. Shows which computer voice this device uses when a card has no teacher recording.</p>
+
+<div class="box">
+  <strong>Device:</strong> <span id="ua"></span><br>
+  <strong>Malay voice EchoTap picks:</strong> <span id="ms"></span><br>
+  <strong>Chinese voice EchoTap picks:</strong> <span id="zh"></span>
+</div>
+
+<h2>1. Malay voice, chosen the way EchoTap does</h2>
+<div class="box" id="picked"></div>
+
+<h2>2. Only asking for “Malay” (device decides the voice)</h2>
+<div class="box" id="langonly"></div>
+
+<h2>All voices on this device</h2>
+<div class="box"><ul id="voices"></ul></div>
+
+<script>
+  // Same rules as src/services/audioService.ts
+  var PREF = { bm: ['ms-my', 'ms', 'id-id', 'id'], zh: ['zh-cn', 'zh-sg', 'zh-my', 'zh'] };
+  var WORDS = ['Air', 'air', 'Epal', 'Pisang', 'Bola'];
+
+  function pick(lang) {
+    var voices = speechSynthesis.getVoices();
+    for (var i = 0; i < PREF[lang].length; i++) {
+      var wanted = PREF[lang][i];
+      for (var j = 0; j < voices.length; j++) {
+        var code = voices[j].lang.toLowerCase().replace('_', '-');
+        if (code === wanted || code.indexOf(wanted + '-') === 0) return voices[j];
+      }
+    }
+    return null;
+  }
+
+  function say(text, voice, lang) {
+    speechSynthesis.cancel();
+    var u = new SpeechSynthesisUtterance(text);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = lang; }
+    u.rate = 0.85;
+    speechSynthesis.speak(u);
+  }
+
+  function buttons(target, voice, lang) {
+    target.innerHTML = '';
+    WORDS.forEach(function (word) {
+      var b = document.createElement('button');
+      b.textContent = '▶ ' + word;
+      b.onclick = function () { say(word, voice, lang); };
+      target.appendChild(b);
+    });
+  }
+
+  function render() {
+    if (!('speechSynthesis' in window)) {
+      document.getElementById('ms').textContent = 'This browser has no computer voice support.';
+      return;
+    }
+    var voices = speechSynthesis.getVoices();
+    var ms = pick('bm'), zh = pick('zh');
+    document.getElementById('ua').textContent = navigator.userAgent;
+    document.getElementById('ms').textContent = ms ? ms.name + ' (' + ms.lang + ')' : 'none: Malay cards without a recording stay silent';
+    document.getElementById('zh').textContent = zh ? zh.name + ' (' + zh.lang + ')' : 'none';
+    var picked = document.getElementById('picked');
+    if (ms) buttons(picked, ms); else picked.textContent = 'No Malay or Indonesian voice found.';
+    buttons(document.getElementById('langonly'), null, 'ms-MY');
+    var list = document.getElementById('voices');
+    list.innerHTML = '';
+    voices.forEach(function (v) {
+      var li = document.createElement('li');
+      li.innerHTML = '<code></code> <span></span> <small></small>';
+      li.children[0].textContent = v.lang;
+      li.children[1].textContent = v.name;
+      li.children[2].textContent = (v.localService ? 'on device' : 'online') + (v['default'] ? ', default' : '');
+      list.appendChild(li);
+    });
+    if (!voices.length) list.innerHTML = '<li>Loading voices… (reload if this stays empty)</li>';
+  }
+
+  if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = render;
+  render();
+  setTimeout(render, 1500);
+</script>
+</body>
+</html>
