@@ -36,6 +36,8 @@ python3 -m unittest -v shared_library.test_app
 
 Run one application instance with a persistent local disk and put it behind an HTTPS reverse proxy. Use a supported Python release in production. Set `ECHOTAP_ORIGIN` to the browser-facing origin without a trailing slash, and set `ECHOTAP_DB` to a writable path on the persistent volume. Use a private data directory owned by the application account. Provision each approved staff member on that server before handover.
 
+For an update to the existing PythonAnywhere site, run `npm ci` and `npm run build` from the repository root. Deploy the resulting `dist/` together with the matching `shared_library/` and `staff-editor/` from the same checkout. Keep `ECHOTAP_DB` pointed at the existing live database, then reload the web app in PythonAnywhere. Verify the student home screen and staff sign-in before importing and publishing the card pack.
+
 For example, install a production WSGI server in the host's Python environment and run the following from the checkout. Replace the example origin and database path with the team's values.
 
 ```sh
@@ -48,6 +50,14 @@ waitress-serve --host=127.0.0.1 --port=8000 --max-request-body-size=169869312 --
 Forward the whole site to the server, preserve the browser's `Origin` request header, and allow up to 162 MiB for the restore request through the HTTPS proxy. Regular media uploads are limited to 2 MiB per file, with up to three files per request. Staff writes require an exact origin match and an active session. Published cards and their media are readable by anyone who can reach the site. Publish approved assets and a support contact intended for that audience. [Waitress runner documentation](https://docs.pylonsproject.org/projects/waitress/en/stable/runner.html)
 
 ## Published content for Builder 4
+
+To add the 48 supplied Express cards, the hosting owner runs this command from the deployed checkout using the same `ECHOTAP_DB` as the web app:
+
+```sh
+python3 -m shared_library add-express-pack
+```
+
+The command adds missing cards to the draft and keeps existing cards and edits. Teachers can review the pictures and synthetic Malay and Chinese recordings in the existing **Manage Cards** screen, then use **Publish Changes**. The library can hold 80 cards. The existing staff editor still displays its original card counts and applies its original limits to the **Add Card** buttons.
 
 `GET /api/library/latest` returns `204 No Content` before the first publication. Afterwards it returns a JSON manifest with `version` (positive integer), `publishedAt` (UTC ISO-8601), `settings`, and `cards` (all visible cards, ordered by display order). The active manifest responds with `Cache-Control: no-store`.
 

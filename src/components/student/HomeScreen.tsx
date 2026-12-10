@@ -55,6 +55,14 @@ export function HomeScreen({ onNavigate }: Props) {
           <span className="mode-title">EXPRESS</span>
           <span className="mode-sub">Share needs and feelings</span>
         </button>
+
+        <button type="button" className="mode-card stories" onClick={() => onNavigate('stories')}>
+          <span className="story-thumbnail story-home-thumbnail" aria-hidden="true" />
+          <span>
+            <span className="mode-title">Social Stories</span>
+            <span className="mode-sub">Practise everyday situations</span>
+          </span>
+        </button>
       </main>
 
      

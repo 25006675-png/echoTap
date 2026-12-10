@@ -4,7 +4,8 @@ import re
 
 MIB = 1024 * 1024
 FILE_LIMIT = 2 * MIB
-CARD_LIMIT = 20
+CARD_LIMIT = 80
+VISIBLE_CARD_LIMIT = 20
 FIELDS = ("image", "audioMs", "audioZh")
 BACKUP_LIMIT = 162 * MIB
 

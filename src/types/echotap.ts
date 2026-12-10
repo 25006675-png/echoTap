@@ -1,7 +1,7 @@
 export type Language = 'bm' | 'zh';
 export type CardMode = 'learn' | 'express';
-export type ExpressCategory = 'needs' | 'feelings';
-export type ScreenName = 'home' | 'learn' | 'express' | 'pin' | 'teacher';
+export type ExpressCategory = 'quick' | 'needs' | 'feelings' | 'actions';
+export type ScreenName = 'home' | 'learn' | 'express' | 'stories' | 'pin' | 'teacher';
 
 export interface Card {
   id: string;

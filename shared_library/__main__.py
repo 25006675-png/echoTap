@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
-from . import auth, library
+from . import auth, card_pack, library
 from .app import LOCAL_ORIGIN, create_app, database_path
 
 
@@ -20,6 +20,7 @@ def main():
     commands.add_parser("set-register-code",
                         help="Set the centre code that lets new teachers register (if everyone is locked out)")
     commands.add_parser("disable-register", help="Turn off teacher registration")
+    commands.add_parser("add-express-pack", help="Add the supplied Express cards to the existing draft")
     backup = commands.add_parser("backup-db", help="Create a private SQLite snapshot for full server recovery")
     backup.add_argument("destination", type=Path)
     args = parser.parse_args()
@@ -29,6 +30,13 @@ def main():
         with make_server("127.0.0.1", 8000, create_app(path, LOCAL_ORIGIN)) as server:
             print(f"EchoTap is available at {LOCAL_ORIGIN}/staff-editor/", flush=True)
             server.serve_forever()
+        return
+    if args.command == "add-express-pack":
+        if not path.is_file():
+            parser.error("The library database does not exist. Set ECHOTAP_DB to the web app's database file.")
+        with closing(library.connect(path)) as db, library.transaction(db, write=True):
+            added = card_pack.add_supplied_express(db)
+        print(f"Added {added} supplied Express cards to the draft. Review it before publishing.")
         return
     if args.command == "backup-db":
         if not path.is_file():

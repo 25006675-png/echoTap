@@ -7,6 +7,7 @@ import type { LocalRelease, PublishedCard, SyncStatus } from './services/library
 import { HomeScreen } from './components/student/HomeScreen';
 import { CardGridScreen } from './components/student/CardGridScreen';
 import { SyncStatusBadge } from './components/student/SyncStatusBadge';
+import { SocialStoryScreen } from './components/student/SocialStoryScreen';
 
 /** Map a published card (shared library format) to the student app's card format. */
 function toStudentCard(item: PublishedCard): Card {
@@ -87,6 +88,12 @@ export default function App() {
           visibleCount={settings.visibleCount}
           onLangChange={(lang) => setSettings((s) => ({ ...s, lang }))}
           onNavigate={handleNavigate}
+        />
+      )}
+      {screen === 'stories' && (
+        <SocialStoryScreen
+          initialLanguage={settings.lang}
+          onHome={() => handleNavigate('home')}
         />
       )}
     </div>

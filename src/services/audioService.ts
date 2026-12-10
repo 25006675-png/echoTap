@@ -1,6 +1,6 @@
 import type { Card, Language } from '../types/echotap';
 
-let currentAudio: HTMLAudioElement | null = null;
+let currentPlayback: AbortController | null = null;
 
 // Preferred device voices, best first. Indonesian is a close fallback for these
 // Malay words (air, epal, pisang, bola) when no Malay voice is installed.
@@ -41,47 +41,85 @@ function pickVoice(lang: Language): SpeechSynthesisVoice | null {
 }
 
 export function stopAudio() {
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-  }
-  if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.currentTime = 0;
-    currentAudio = null;
-  }
+  currentPlayback?.abort();
+  currentPlayback = null;
 }
 
-export function playCardAudio(card: Card, lang: Language, volume = 0.85) {
-  stopAudio();
+function playRecording(audio: HTMLAudioElement, src: string, signal: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    let finished = false;
+    const finish = (played: boolean) => {
+      if (finished) return;
+      finished = true;
+      signal.removeEventListener('abort', cancel);
+      audio.onended = null;
+      audio.onerror = null;
+      resolve(played);
+    };
+    const cancel = () => {
+      audio.pause();
+      finish(false);
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    audio.src = src;
+    audio.play().catch(() => finish(false));
+  });
+}
 
-  
-  const textToSpeak = lang === 'bm' ? card.labelBM : card.labelZH;
-  const audioSrc = lang === 'bm' ? card.audioBM : card.audioZH;
+function speakLabel(label: string, lang: Language, volume: number, signal: AbortSignal) {
+  const voice = 'speechSynthesis' in window ? pickVoice(lang) : null;
+  if (!voice) return Promise.resolve(false);
 
-  const fallbackSpeech = () => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    // Only speak with a voice for the right language. Without one, browsers fall
-    // back to an English voice (e.g. Malay "Air" said as English "air"), which is
-    // worse than silence. Teacher recordings remain the intended audio.
-    const voice = pickVoice(lang);
-    if (!voice) return;
-    const utterance = new SpeechSynthesisUtterance(spokenText(textToSpeak, lang));
+  return new Promise<boolean>((resolve) => {
+    const utterance = new SpeechSynthesisUtterance(spokenText(label, lang));
     utterance.voice = voice;
     utterance.lang = voice.lang;
     utterance.volume = volume;
     utterance.rate = 0.85;
+    const finish = (played: boolean) => {
+      signal.removeEventListener('abort', cancel);
+      utterance.onend = null;
+      utterance.onerror = null;
+      resolve(played);
+    };
+    const cancel = () => {
+      finish(false);
+      window.speechSynthesis.cancel();
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    utterance.onend = () => finish(true);
+    utterance.onerror = () => finish(false);
     window.speechSynthesis.speak(utterance);
-  };
+  });
+}
 
-  if (!audioSrc) {
-    fallbackSpeech();
-    return;
+export async function playCardSequence(cards: readonly Card[], lang: Language, volume = 0.85) {
+  stopAudio();
+  const playback = new AbortController();
+  currentPlayback = playback;
+  const { signal } = playback;
+
+  // Reuse the element so later clips can follow the first on touch devices.
+  const audio = new Audio();
+  audio.volume = volume;
+
+  let complete = true;
+  for (const card of cards) {
+    if (signal.aborted) return 'stopped';
+    const src = lang === 'bm' ? card.audioBM : card.audioZH;
+    if (src && await playRecording(audio, src, signal)) continue;
+    if (signal.aborted) return 'stopped';
+    const label = lang === 'bm' ? card.labelBM : card.labelZH;
+    if (!await speakLabel(label, lang, volume, signal)) complete = false;
   }
 
-  const audio = new Audio(audioSrc);
-  audio.volume = volume;
-  audio.onerror = fallbackSpeech;
-  audio.play().catch(fallbackSpeech);
-  currentAudio = audio;
+  if (currentPlayback === playback) currentPlayback = null;
+  if (signal.aborted) return 'stopped';
+  return complete ? 'played' : 'unavailable';
+}
+
+export function playCardAudio(card: Card, lang: Language, volume = 0.85) {
+  return playCardSequence([card], lang, volume);
 }

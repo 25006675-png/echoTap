@@ -76,7 +76,7 @@ export const MOCK_CARDS: Card[] = [
   {
     id: 'hungry',
     mode: 'express',
-    category: 'needs',
+    category: 'feelings',
     labelBM: 'Lapar',
     labelZH: '饿了',
     sentenceBM: 'Saya lapar, saya mahu makan.',
@@ -118,7 +118,7 @@ export const MOCK_CARDS: Card[] = [
   {
     id: 'help',
     mode: 'express',
-    category: 'needs',
+    category: 'quick',
     labelBM: 'Tolong',
     labelZH: '帮忙',
     sentenceBM: 'Tolong bantu saya.',

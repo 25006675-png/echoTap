@@ -11,17 +11,17 @@ export function LanguageToggle({ lang, theme, onChange }: Props) {
     <div className={`lang-pill ${theme}`} role="group" aria-label="Language switcher">
       <button
         type="button"
-        className={lang === 'bm' ? 'active' : ''}
+        aria-pressed={lang === 'bm'}
         onClick={() => onChange('bm')}
       >
-        Malay {lang === 'bm' && <span className="check">✓</span>}
+        Malay
       </button>
       <button
         type="button"
-        className={lang === 'zh' ? 'active' : ''}
+        aria-pressed={lang === 'zh'}
         onClick={() => onChange('zh')}
       >
-        Chinese {lang === 'zh' && <span className="check">✓</span>}
+        Chinese
       </button>
     </div>
   );

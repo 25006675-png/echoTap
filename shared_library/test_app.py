@@ -3,7 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 import wave
@@ -109,6 +112,48 @@ class EchoTapFlowTests(unittest.TestCase):
         self.assertEqual(draft["latestRelease"]["version"], 1)
         status, _, release = self.request("/api/library/latest", origin=None)
         self.assertEqual((status, len(release["cards"])), (200, len(library.DEFAULT_CARDS)))
+
+    def test_supplied_express_pack_import_edit_and_publish(self):
+        def import_pack():
+            subprocess.run(
+                [sys.executable, "-m", "shared_library", "add-express-pack"],
+                cwd=Path(__file__).resolve().parent.parent,
+                env={**os.environ, "ECHOTAP_DB": str(self.path)},
+                check=True,
+                capture_output=True,
+            )
+
+        cookie = self.sign_in().split(";")[0]
+        import_pack()
+        status, _, draft = self.request("/api/staff/draft", cookie=cookie)
+        self.assertEqual(status, 200)
+        imported = [card for card in draft["cards"] if card["id"].startswith("supplied-")]
+        self.assertEqual(len(imported), 48)
+        self.assertEqual(len(draft["cards"]), len(library.DEFAULT_CARDS) + 48)
+        self.assertEqual({card["category"] for card in imported}, {"quick", "needs", "feelings", "actions"})
+        for card in imported:
+            self.assertTrue(all(card.get(field) for field in ("image", "audioMs", "audioZh")))
+        self.assertEqual(self.request("/api/library/latest", origin=None)[0], 204)
+
+        sample = next(card for card in imported if card["id"] == "supplied-want")
+        status, _, _ = self.request("/api/staff/cards/supplied-want", "PUT",
+                                    body={**sample, "labelMs": "Saya mahu ini"}, cookie=cookie, files={})
+        self.assertEqual(status, 200)
+        import_pack()
+        status, _, repeated = self.request("/api/staff/draft", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(repeated["cards"]), len(draft["cards"]))
+        sample = next(card for card in repeated["cards"] if card["id"] == "supplied-want")
+        self.assertEqual(sample["labelMs"], "Saya mahu ini")
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie,
+                                      body={"allowIncomplete": True})[0], 200)
+        _, _, release = self.request("/api/library/latest", origin=None)
+        sample = next(card for card in release["cards"] if card["id"] == "supplied-want")
+        self.assertEqual(sample["labelMs"], "Saya mahu ini")
+        for field, mime in (("image", "image/webp"), ("audioMs", "audio/mpeg"), ("audioZh", "audio/mpeg")):
+            status, headers, data = self.request(sample[field], origin=None)
+            self.assertEqual((status, headers["Content-Type"]), (200, mime))
+            self.assertTrue(data)
 
     def test_register_with_centre_code(self):
         new = {"email": "new.teacher@example.test", "password": "a long enough password", "code": "centre-code-1"}
@@ -229,11 +274,14 @@ class EchoTapFlowTests(unittest.TestCase):
 
     def test_complete_library_is_downloadable_by_two_students(self):
         cookie = self.sign_in().split(";")[0]
+        self.assertEqual(self.request("/api/staff/backup", "POST", cookie=cookie, body={
+            "schemaVersion": 1, "cards": [], "settings": library.DEFAULT_SETTINGS,
+        })[0], 200)
         cards = [
             {**CARD, "id": f"sample-{order}", "order": order,
              "mode": "learn" if order <= 12 else "express",
              "labelMs": f"Contoh {order}", "labelZh": f"示例 {order}"}
-            for order in range(1, 21)
+            for order in range(1, library.CARD_LIMIT + 1)
         ]
         files = {
             "image": ("image/png", PNG),
@@ -247,7 +295,7 @@ class EchoTapFlowTests(unittest.TestCase):
                                         body=card, cookie=cookie, files=uploads)
             self.assertEqual(status, 200)
 
-        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie)[0], 400)
+        self.assertEqual(self.request("/api/staff/publish", "POST", cookie=cookie)[0], 409)
         self.assertEqual(self.request("/api/library/latest", origin=None)[0], 204)
         self.assertEqual(self.request("/api/staff/cards/extra", "PUT", cookie=cookie,
                                       body={**CARD, "id": "extra"}, files={})[0], 400)

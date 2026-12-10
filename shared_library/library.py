@@ -7,9 +7,11 @@ from pathlib import Path
 import re
 import sqlite3
 
-from .media import CARD_LIMIT, FIELDS, InvalidContent, media_from_backup, store_media
+from .media import (BACKUP_LIMIT, CARD_LIMIT, FIELDS, VISIBLE_CARD_LIMIT, InvalidContent,
+                    media_from_backup, store_media)
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+EXPRESS_CATEGORIES = ("quick", "needs", "feelings", "actions")
 DEFAULT_SETTINGS = {
     "defaultLanguage": "ms",
     "visibleCardLimit": 4,
@@ -111,6 +113,11 @@ def card_fields(card_id, value):
     if type(value.get("order")) is not int or not 1 <= value["order"] <= 999:
         raise InvalidContent("Display order must be a whole number from 1 to 999.")
     result = {key: value[key] for key in ("id", "mode", "visible", "order")}
+    category = value.get("category")
+    if value["mode"] == "express" and category is not None:
+        if category not in EXPRESS_CATEGORIES:
+            raise InvalidContent("Choose a picture group for this Express card.")
+        result["category"] = category
     for key in ("labelMs", "labelZh"):
         label = value.get(key)
         if not isinstance(label, str) or not 1 <= len(label.strip()) <= 80:
@@ -124,8 +131,8 @@ def settings_fields(value):
         raise InvalidContent("Choose Malay or Chinese as the default language.")
     limit, volume, contact = (value.get(key) for key in
                               ("visibleCardLimit", "volume", "supportContact"))
-    if type(limit) is not int or not 1 <= limit <= CARD_LIMIT:
-        raise InvalidContent("The visible card limit must be from 1 to 20.")
+    if type(limit) is not int or not 1 <= limit <= VISIBLE_CARD_LIMIT:
+        raise InvalidContent(f"The visible card limit must be from 1 to {VISIBLE_CARD_LIMIT}.")
     if type(volume) not in (int, float) or not 0 <= volume <= 100:
         raise InvalidContent("Volume must be from 0 to 100.")
     if not isinstance(contact, str) or len(contact) > 200:
@@ -176,8 +183,17 @@ def latest_release(db):
 
 
 def write_cards(db, cards):
+    references = [card[key] for card in cards for key in FIELDS if key in card]
+    retained = set(references)
+    if retained:
+        placeholders = ", ".join("?" for _ in retained)
+        sizes = dict(db.execute(f"SELECT id, length(data) FROM media WHERE id IN ({placeholders})",
+                                tuple(retained)))
+        # An export encodes every reference, including duplicate files. Leave room for JSON metadata.
+        encoded_size = sum(4 * ((sizes[ref] + 2) // 3) for ref in references)
+        if encoded_size > BACKUP_LIMIT - 256 * 1024:
+            raise InvalidContent("The library has too much media to restore from a backup. Use smaller files.")
     db.execute("UPDATE draft SET cards = ?, dirty = 1 WHERE id = 1", (json.dumps(cards),))
-    retained = {card[key] for card in cards for key in FIELDS if key in card}
     if not retained:
         db.execute("DELETE FROM media WHERE published = 0")
         return
@@ -190,7 +206,7 @@ def save_card(db, card, files):
     cards, _, _ = read_draft(db)
     index = next((i for i, old in enumerate(cards) if old["id"] == card["id"]), None)
     if index is None and len(cards) >= CARD_LIMIT:
-        raise InvalidContent("The library can hold up to 20 cards.")
+        raise InvalidContent(f"The library can hold up to {CARD_LIMIT} cards.")
     if index is not None:
         card.update({key: cards[index][key] for key in FIELDS if key in cards[index]})
     for key, file in files.items():
@@ -267,7 +283,7 @@ def validate_backup(value):
         raise InvalidContent("Choose an EchoTap backup with schema version 1.")
     originals = value.get("cards")
     if not isinstance(originals, list) or len(originals) > CARD_LIMIT:
-        raise InvalidContent("An EchoTap backup can contain up to 20 cards.")
+        raise InvalidContent(f"An EchoTap backup can contain up to {CARD_LIMIT} cards.")
     settings = settings_fields(value.get("settings"))
     cards = []
     seen = set()
