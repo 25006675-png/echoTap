@@ -100,6 +100,75 @@ const toiletStory = [
   },
 ];
 
+const busStory = [
+  {
+    imageDescription: 'The student and teacher wait together on the pavement at a bus stop.',
+    bm: 'Tunggu bas bersama guru di perhentian bas.',
+    zh: '和老师一起在巴士站等车。',
+  },
+  {
+    imageDescription: 'The student and teacher board the stopped bus through the open door.',
+    bm: 'Apabila bas sudah berhenti, naik bersama guru.',
+    zh: '巴士停稳后，和老师一起上车。',
+  },
+  {
+    imageDescription: 'The student sits beside the teacher on the bus.',
+    bm: 'Duduk bersama guru semasa bas bergerak.',
+    zh: '巴士行驶时，和老师坐在一起。',
+  },
+  {
+    imageDescription: 'The student and teacher leave the bus together at their stop.',
+    bm: 'Apabila sampai di perhentian kita, turun bersama guru.',
+    zh: '到我们要下车的那一站时，和老师一起下车。',
+  },
+];
+
+const shoppingStory = [
+  {
+    imageDescription: 'The student and teacher look at a shopping list at the shop entrance.',
+    bm: 'Lihat senarai barang bersama guru.',
+    zh: '和老师一起看购物清单。',
+  },
+  {
+    imageDescription: 'The student takes an apple from the shelf and puts it in the basket.',
+    bm: 'Cari barang dalam senarai dan masukkan ke dalam bakul.',
+    zh: '找到清单上的东西，放进篮子里。',
+  },
+  {
+    imageDescription: 'The student and teacher line up at the checkout.',
+    bm: 'Beratur di kaunter dan tunggu giliran.',
+    zh: '在收银台前排队，等轮到我们。',
+  },
+  {
+    imageDescription: 'The cashier hands the paid shopping bag to the student.',
+    bm: 'Selepas bayar, ambil beg dan ucap atau tunjuk kad “Terima kasih”.',
+    zh: '付款后，拿好袋子，说“谢谢”或出示“谢谢”卡片。',
+  },
+];
+
+const askingForHelpStory = [
+  {
+    imageDescription: 'The teacher points to a staff member at an information desk.',
+    bm: 'Jika perlukan bantuan, cari petugas di kaunter maklumat.',
+    zh: '如果需要帮助，可以去服务台找工作人员。',
+  },
+  {
+    imageDescription: 'The student and teacher get the staff member’s attention at the information desk.',
+    bm: 'Pergi ke kaunter bersama guru dan beri isyarat kepada petugas.',
+    zh: '和老师一起到服务台，向工作人员示意。',
+  },
+  {
+    imageDescription: 'The student shows a picture card asking for help.',
+    bm: 'Tunjukkan kad “Bantu saya”.',
+    zh: '出示“请帮帮我”卡片。',
+  },
+  {
+    imageDescription: 'The staff member points down the hallway while both people pay attention.',
+    bm: 'Lihat atau dengar arahan petugas bersama guru.',
+    zh: '和老师一起看或听工作人员的指引。',
+  },
+];
+
 interface StoryStep {
   imageDescription: string;
   bm: string;
@@ -111,6 +180,7 @@ interface Story {
   id: string;
   title: string;
   artwork: string;
+  squarePanels?: boolean;
   steps: StoryStep[];
 }
 
@@ -133,6 +203,27 @@ const stories: Story[] = [
     artwork: '/stories/going-to-the-toilet.webp',
     steps: toiletStory,
   },
+  {
+    id: 'bus',
+    title: 'Taking the bus',
+    artwork: '/stories/taking-the-bus.jpg',
+    squarePanels: true,
+    steps: busStory,
+  },
+  {
+    id: 'shop',
+    title: 'Shopping for groceries',
+    artwork: '/stories/shopping-for-groceries.jpg',
+    squarePanels: true,
+    steps: shoppingStory,
+  },
+  {
+    id: 'help',
+    title: 'Asking for help',
+    artwork: '/stories/asking-for-help.jpg',
+    squarePanels: true,
+    steps: askingForHelpStory,
+  },
 ];
 
 function StoryPicture({ story, index = 0, thumbnail = false }: {
@@ -149,6 +240,7 @@ function StoryPicture({ story, index = 0, thumbnail = false }: {
       aria-hidden={thumbnail || undefined}
       aria-label={thumbnail ? undefined : story.steps[index].imageDescription}
       style={{
+        aspectRatio: !thumbnail && story.squarePanels ? 1 : undefined,
         backgroundImage: `url(${story.artwork})`,
         backgroundPosition: `${index % 2 * 100}% ${verticalPosition}%`,
         backgroundSize: `200% ${rows * 100}%`,
