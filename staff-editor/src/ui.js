@@ -49,6 +49,21 @@ export function modal(container, { title, body, buttons, sideBySide = false, onC
   }, { once: true }));
 }
 
+const mediaNames = { image: "picture", audioMs: "Malay recording", audioZh: "Chinese recording" };
+
+/** Visible cards that lack a picture or either recording, with what each one is missing. */
+export function missingMedia(cards) {
+  return cards
+    .filter(card => card.visible !== false)
+    .map(card => ({ id: card.id, labelMs: card.labelMs, labelZh: card.labelZh,
+      missing: Object.keys(mediaNames).filter(key => !card[key]) }))
+    .filter(card => card.missing.length);
+}
+
+export function describeMissing(missing) {
+  return missing.map(key => mediaNames[key] ?? key).join(", ");
+}
+
 export function mediaUrl(value) {
   if (!value) return "";
   if (/^data:(?:image\/(?:png|jpeg|webp)|audio\/[\w.+-]+);base64,/i.test(value)) return value;
