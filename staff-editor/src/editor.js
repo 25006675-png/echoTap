@@ -1,9 +1,10 @@
+import { EXPRESS_GROUPS, importCommunicationPack } from "./communication-pack.js";
 import { art, cardTitle, describeMissing, escape, header, icon, mediaUrl, missingMedia, modal } from "./ui.js";
 const stylesheet = new URL("./editor.css", import.meta.url).href;
 const mediaFields = [
   ["image", "Picture", "image/png,image/jpeg,image/webp", "image"],
-  ["audioMs", "Malay Audio", "audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/webm,audio/ogg", "audio"],
-  ["audioZh", "Chinese Audio", "audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/webm,audio/ogg", "audio"],
+  ["audioMs", "Malay Audio", "audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav,audio/webm,audio/ogg", "audio"],
+  ["audioZh", "Chinese Audio", "audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav,audio/webm,audio/ogg", "audio"],
 ];
 
 function cardPicture(card, slot) {
@@ -40,6 +41,7 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
   let draft;
   let view = "controls";
   let category = "learn";
+  let expressGroup = "";
   let busy = false;
   let disposed = false;
   // Teacher accounts: sign-in vs. register screen, and the Manage Teachers data.
@@ -125,24 +127,31 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       return;
     }
     if (view === "cards") {
-      const cards = draft.cards.filter(card => card.mode === category).sort((a, b) => a.order - b.order);
-      const tab = (mode, name, limit) => '<button class="tab" data-action="category" data-id="' + mode
+      const cards = draft.cards.filter(card => card.mode === category
+        && (category === "learn" || !expressGroup || (card.category ?? "needs") === expressGroup))
+        .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+      const tab = (mode, name) => '<button class="tab" data-action="category" data-id="' + mode
         + '" aria-pressed="' + (category === mode) + '">' + name + (category === mode ? ' ✓' : '') + '<small>'
-        + draft.cards.filter(card => card.mode === mode).length + ' / ' + limit + ' cards</small></button>';
+        + draft.cards.filter(card => card.mode === mode).length + ' cards</small></button>';
       frame(header("Manage Cards", "controls") + '<p class="intro library-intro">Choose, edit and organize your picture and audio cards.</p>'
-        + '<div class="note count">Library total <strong>' + draft.cards.length + ' / 20 cards</strong></div>'
-        + '<div class="pair">' + tab("learn", "Learn", 12) + tab("express", "Express", 8) + '</div>'
+        + '<div class="note count">Library total <strong>' + draft.cards.length + ' cards</strong></div>'
+        + '<button class="secondary wide" data-action="import-pack">Import communication cards</button>'
+        + '<div class="pair">' + tab("learn", "Learn") + tab("express", "Express") + '</div>'
+        + (category === "express" ? '<label>Picture group<select id="express-filter">'
+          + option("", "All groups", expressGroup)
+          + EXPRESS_GROUPS.map(([value, label]) => option(value, label, expressGroup)).join("")
+          + '</select></label>' : '')
+        + (cards.length ? '' : '<p>No cards in this group.</p>')
         + '<ul class="cards">' + cards.map(card => {
           const url = mediaUrl(cardPicture(card, "thumb"));
           return '<li><button class="thumbnail" data-action="review" data-id="' + escape(card.id)
             + '" aria-label="Review ' + escape(card.labelMs) + '">' + (url ? '<img alt="" src="' + escape(url) + '">' : '—') + '</button>'
-            + '<div><strong>' + escape(cardTitle(card)) + '</strong><small>Malay + Chinese<br>'
+            + '<div><strong>' + escape(cardTitle(card)) + '</strong><small lang="zh">' + escape(card.labelZh) + '</small><small>'
             + (card.audioMs && card.audioZh ? 'Audio added' : 'Audio not added') + (card.visible ? '' : ' · Hidden')
             + '</small></div><button class="secondary" data-action="edit" data-id="' + escape(card.id) + '">Edit<span class="sr-only"> '
             + escape(card.labelMs) + '</span></button></li>';
         }).join("") + '</ul>'
-        + '<footer><button class="primary" data-action="add"' + (cards.length >= (category === "learn" ? 12 : 8) ? ' disabled' : '')
-        + '>＋ &nbsp;Add ' + (category === "learn" ? 'Learning' : 'Express') + ' Card</button>'
+        + '<footer><button class="primary" data-action="add">＋ &nbsp;Add ' + (category === "learn" ? 'Learning' : 'Express') + ' Card</button>'
         + '<small>Provisional content · Teacher approval required</small></footer>');
       return;
     }
@@ -212,7 +221,13 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
 
   function edit(card) {
     const existing = Boolean(card);
-    card ??= { id: crypto.randomUUID(), mode: category, order: draft.cards.length + 1, visible: true };
+    card ??= {
+      id: crypto.randomUUID(),
+      mode: category,
+      category: category === "express" ? expressGroup || "needs" : undefined,
+      order: Math.min(999, Math.max(0, ...draft.cards.map(item => item.order)) + 1),
+      visible: true,
+    };
     const fileControl = (key, accept, label) => '<input hidden type="file" name="' + key
       + '" accept="' + accept + '"><button type="button" class="secondary" data-action="file-dialog" data-id="'
       + key + '">' + label + '</button>';
@@ -228,7 +243,10 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
         + fileControl(key, accept, "Replace Audio") + '</div>').join("") + '</section>'
       + '<details class="operations"><summary>Card visibility and order</summary><label>Mode<select name="mode">'
       + option("learn", "Learn", card.mode) + option("express", "Express", card.mode)
-      + '</select></label><label>Display order<input name="order" type="number" min="1" max="999" required value="' + escape(card.order)
+      + '</select></label><label id="card-group"' + (card.mode === "learn" ? ' hidden' : '') + '>Picture group'
+      + '<select name="category">' + EXPRESS_GROUPS.map(([value, label]) =>
+        option(value, label, card.category ?? "needs")).join("") + '</select></label>'
+      + '<label>Display order (lower numbers appear first)<input name="order" type="number" min="1" max="999" required value="' + escape(card.order)
       + '"></label><label class="check"><input name="visible" type="checkbox"' + (card.visible ? ' checked' : '') + '> Show this card</label>'
       + (existing ? '<button type="button" class="danger" data-action="delete" data-id="' + escape(card.id) + '">Delete card</button>' : '')
       + '</details><footer><small>Review labels and recordings before saving.</small><div class="action-pair"><button type="button" class="secondary" data-action="cancel">Cancel</button>'
@@ -288,6 +306,17 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
 
   app.addEventListener("change", event => {
     const input = event.target;
+    if (input.id === "express-filter") {
+      if (busy) return;
+      expressGroup = input.value;
+      render();
+      app.querySelector("#express-filter").focus();
+      return;
+    }
+    if (input.name === "mode") {
+      app.querySelector("#card-group").hidden = input.value === "learn";
+      return;
+    }
     if (input.id === "backup-file" && input.files[0]) {
       const file = input.files[0];
       input.value = "";
@@ -419,6 +448,8 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       for (const key of ["labelMs", "labelZh"]) card[key] = values.get(key).trim();
       if (!card.labelMs || !card.labelZh) throw new Error("Enter both card labels.");
       card.mode = values.get("mode");
+      if (card.mode === "express") card.category = values.get("category");
+      else delete card.category;
       card.visible = values.has("visible");
       card.order = Number(values.get("order"));
       const files = {};
@@ -428,15 +459,48 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
         if (!validMedia(file, accept)) {
           throw new Error(label + " must be a supported file and no larger than 2 MB.");
         }
-        files[key] = file;
+        files[key] = file.type === "audio/x-m4a" ? new File([file], file.name, { type: "audio/mp4" }) : file;
       }
       draft = await api.saveCard(card, files);
       view = "cards";
       category = card.mode;
+      if (expressGroup) expressGroup = card.category ?? "";
       render();
       notify("Card saved. Publish to update devices.");
     });
   });
+
+  async function importCards() {
+    const choice = await modal(app, {
+      title: "Import communication cards?",
+      body: '<p>Add the reference pictures and Malay and Mandarin recordings to the Express draft. '
+        + 'Cards already imported keep their edits. Review the draft, then publish it to update devices.</p>',
+      buttons: [["cancel", "Cancel", "secondary"], ["import", "Import Cards", "primary"]],
+      sideBySide: true,
+    });
+    if (choice !== "import") return;
+    try {
+      notify("Loading the communication pack…");
+      const result = await importCommunicationPack(api, (current, total) =>
+        notify("Importing card " + current + " of " + total + "…"));
+      draft = result.draft;
+      category = "express";
+      expressGroup = "quick";
+      render();
+      app.querySelector("h1")?.focus();
+      notify(result.added ? result.added + " cards added to the draft. Review them before publishing."
+        : "All communication cards are already in the draft.");
+    } catch (error) {
+      if (error.status === 401) throw error;
+      try {
+        draft = await api.getDraft();
+        render();
+      } catch (refreshError) {
+        if (refreshError.status === 401) throw refreshError;
+      }
+      throw new Error(error.message + " You can run the import again to add remaining cards.");
+    }
+  }
 
   async function fetchDraft() {
     draft = null;
@@ -515,6 +579,7 @@ export function mountStaffEditor(root, { api, demo = false, onHome = () => locat
       app.querySelector("h1")?.focus();
       return;
     }
+    if (action === "import-pack") return run(importCards);
     if (action === "add") return edit();
     if (action === "edit" || action === "review") {
       const card = draft.cards.find(card => card.id === id);

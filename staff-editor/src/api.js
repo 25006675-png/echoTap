@@ -1,12 +1,12 @@
 /** Same-origin HTTP adapter. Staff sessions are managed by Builder 3. */
 export function createHttpApi(base = "/api/staff") {
-  async function request(path, { method = "GET", body } = {}) {
+  async function request(path, { method = "GET", body, headers = {} } = {}) {
     const multipart = body instanceof FormData;
     const response = await fetch(base + path, {
       method,
       credentials: "same-origin",
       cache: "no-store",
-      headers: multipart || !body ? undefined : { "Content-Type": "application/json" },
+      headers: multipart || !body ? headers : { ...headers, "Content-Type": "application/json" },
       body: multipart || !body ? body : JSON.stringify(body),
     });
     if (!response.ok) {
@@ -25,11 +25,13 @@ export function createHttpApi(base = "/api/staff") {
     signIn: (email, password) => request("/session", { method: "POST", body: { email, password } }),
     signOut: () => request("/session", { method: "DELETE" }),
     getDraft: () => request("/draft"),
-    saveCard(card, files) {
+    saveCard(card, files, { createOnly = false } = {}) {
       const body = new FormData();
       body.set("card", JSON.stringify(card));
       for (const [key, file] of Object.entries(files)) body.set(key, file);
-      return request("/cards/" + encodeURIComponent(card.id), { method: "PUT", body });
+      return request("/cards/" + encodeURIComponent(card.id), {
+        method: "PUT", body, headers: createOnly ? { "If-None-Match": "*" } : undefined,
+      });
     },
     deleteCard: id => request("/cards/" + encodeURIComponent(id), { method: "DELETE" }),
     saveSettings: settings => request("/settings", { method: "PUT", body: settings }),

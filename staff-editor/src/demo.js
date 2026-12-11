@@ -62,13 +62,18 @@ export function createDemoApi() {
       requireSession();
       return readDraft();
     },
-    async saveCard(card, files) {
+    async saveCard(card, files, { createOnly = false } = {}) {
       requireSession();
-      for (const [key, file] of Object.entries(files)) card[key] = await readFile(file);
+      const media = {};
+      for (const [key, file] of Object.entries(files)) media[key] = await readFile(file);
+      requireSession();
       const draft = readDraft();
       const index = draft.cards.findIndex(item => item.id === card.id);
-      if (index < 0) draft.cards.push(card);
-      else draft.cards[index] = card;
+      if (index >= 0 && createOnly) {
+        throw Object.assign(new Error("This card already exists."), { status: 412 });
+      }
+      if (index < 0) draft.cards.push({ ...card, ...media });
+      else draft.cards[index] = { ...card, ...media };
       draft.dirty = true;
       persist(draft);
       return draft;

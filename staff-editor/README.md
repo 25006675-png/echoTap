@@ -19,6 +19,18 @@ The student views are exported separately from `src/student.js`. Pass `getReleas
 
 Use **Shared Settings** for volume, support contact, and sign-out. Backup export and restore work with the shared library in live mode. Restoring a backup replaces the draft. Publish it after review to update student devices. Media uploads support up to 2 MB per file.
 
+## Import and maintain the communication cards
+
+1. Sign in and open **Teacher Controls → Manage Cards → Import communication cards**. Confirm the import. All 50 cards are available in the Express draft with pictures and Malay and Mandarin recordings. The seven priority cards appear first in **Quick words** on a fresh import.
+2. Choose **Express** and use **Picture group** to browse the collection. Use each card’s picture to preview its audio, or **Edit** to update the labels, picture, or recordings. Under **Card visibility and order**, choose the Learn or Express board, change the Express group, adjust its display order, or hide or delete the card. Lower numbers appear first.
+3. Save your changes and use **Teacher Controls → Publishing & account settings → Publish Changes**. The published release is what student devices receive.
+
+The pack uses the 48 individual picture crops from the team’s supplied reference pack, including distinct illustrations that share a label. Water and You’re Welcome have separate illustrations. The included recordings use the macOS Amira (Malay) and Tingting (Mandarin) voices. Staff can replace either recording with their own.
+
+Importing again skips any pack card still in the draft, including hidden cards and cards edited or moved by staff. It resumes after an interrupted import. Delete a card to remove it from the draft, or hide it to keep it unavailable after another import. A later import can add a deleted pack card again.
+
+Run the pack regression checks from the repository root with `node --test staff-editor/tests/communication-pack.test.js`.
+
 ## Staff API contract for Builder 3
 
 | Request | Body | Result |
@@ -34,6 +46,12 @@ Use **Shared Settings** for volume, support contact, and sign-out. Backup export
 | GET /api/staff/backup | — | Backup JSON |
 | POST /api/staff/backup | Backup JSON | Updated draft |
 
-A draft has `cards`, `settings`, `latestRelease` (null or a release summary with a `version`), and `dirty` (boolean). Each card has `id`, `mode` (`learn` or `express`), `labelMs`, `labelZh`, `order` (integer), `visible` (boolean), and the picture and recording URL fields named above. New drafts may omit media fields. Existing media stay attached when replacement files are omitted. Settings are `defaultLanguage` (`ms` or `zh`), `visibleCardLimit` (1–20), `volume` (0–100), and `supportContact` (text).
+A draft has `cards`, `settings`, `latestRelease` (null or a release summary with a `version`), and `dirty` (boolean). Each card has `id`, `mode` (`learn` or `express`), an optional Express `category` (`quick`, `needs`, `feelings`, or `actions`), `labelMs`, `labelZh`, `order` (integer), `visible` (boolean), and the picture and recording URL fields named above. New drafts may omit media fields. Existing media stay attached when replacement files are omitted. Settings are `defaultLanguage` (`ms` or `zh`), `visibleCardLimit` (1–20), `volume` (0–100), and `supportContact` (text).
 
-The backend returns a JSON `{message}` on recoverable errors and rejects publication when there are no visible cards or a visible card lacks a picture or either recording. Published media references are immutable. Shared backups include `schemaVersion: 1`, `cards`, and `settings`, with media embedded as base64 data URLs. See the [shared library guide](../shared_library/README.md) for hosting, staff account management, recovery, and the device download contract.
+The backend returns a JSON `{message}` on recoverable errors and rejects publication when there are no visible cards. It asks staff to confirm if a visible card lacks a picture or recording. Published media references are immutable. Shared backups include `schemaVersion: 1`, `cards`, and `settings`, with media embedded as base64 data URLs. See the [shared library guide](../shared_library/README.md) for hosting, staff account management, recovery, and the device download contract.
+
+
+### Builder 3 deployment handoff
+
+- Ship the 80-card `CARD_LIMIT` in `shared_library/media.py` and the Express `category` validation in `shared_library/library.py` from `feature/zhuo-lin`. The current `deploy` backend caps the draft at 20 and drops Express categories. The per-screen picture setting is independent of draft capacity.
+- The editor sends `If-None-Match: *` on import PUTs. In the existing write transaction, return HTTP 412 when an import PUT targets an ID already present. Regular PUTs must still edit existing cards. The current backend ignores the header, so simultaneous imports or an import racing an edit on separate devices need this server-side check to guarantee staff edits are preserved.
