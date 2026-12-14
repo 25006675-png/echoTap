@@ -51,7 +51,6 @@ A draft has `cards`, `settings`, `latestRelease` (null or a release summary with
 The backend returns a JSON `{message}` on recoverable errors and rejects publication when there are no visible cards. It asks staff to confirm if a visible card lacks a picture or recording. Published media references are immutable. Shared backups include `schemaVersion: 1`, `cards`, and `settings`, with media embedded as base64 data URLs. See the [shared library guide](../shared_library/README.md) for hosting, staff account management, recovery, and the device download contract.
 
 
-### Builder 3 deployment handoff
+### Concurrent imports
 
-- Ship the 80-card `CARD_LIMIT` in `shared_library/media.py` and the Express `category` validation in `shared_library/library.py` from `feature/zhuo-lin`. The current `deploy` backend caps the draft at 20 and drops Express categories. The per-screen picture setting is independent of draft capacity.
-- The editor sends `If-None-Match: *` on import PUTs. In the existing write transaction, return HTTP 412 when an import PUT targets an ID already present. Regular PUTs must still edit existing cards. The current backend ignores the header, so simultaneous imports or an import racing an edit on separate devices need this server-side check to guarantee staff edits are preserved.
+The shared draft holds up to 80 cards across both modes. The per-screen picture setting is independent of draft capacity. Import requests send `If-None-Match: *` on each card PUT. The server checks the ID inside the write transaction and returns HTTP 412 if it already exists, including hidden cards and cards moved to Learn. The editor then reloads the draft and continues with missing cards. Ordinary edit requests omit this header and can update an existing card.

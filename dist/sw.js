@@ -4,11 +4,11 @@
  * Card pictures and recordings are NOT handled here: src/services/librarySync.ts
  * keeps them in IndexedDB so versions switch only after a complete download.
  */
-const CACHE = "echotap-app-e60cad2d2277";
+const CACHE = "echotap-app-04cbc4d58587";
 const PRECACHE = [
   "/",
-  "/assets/index-BQNiyr2M.js",
-  "/assets/index-D2nubYAj.css",
+  "/assets/index-Dsr58L19.js",
+  "/assets/index-C30tFbpj.css",
   "/favicon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -24,6 +24,13 @@ const PRECACHE = [
   "/img/teacher_cut.png",
   "/img/toilet.png",
   "/manifest.webmanifest",
+  "/stories/asking-for-help.jpg",
+  "/stories/canteen-snack.webp",
+  "/stories/going-to-the-toilet.webp",
+  "/stories/shopping-for-groceries.jpg",
+  "/stories/taking-the-bus.jpg",
+  "/stories/teacher-portrait.webp",
+  "/stories/train-journey.png",
   "/voice-test.html"
 ];
 const FONT_CACHE = "echotap-fonts";

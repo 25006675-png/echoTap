@@ -11,7 +11,7 @@ python3 -m shared_library set-staff teacher@example.org
 python3 -m shared_library serve
 ```
 
-Enter a password when prompted, then open <http://127.0.0.1:8000/staff-editor/?staff=1>. Sign in, create a card with both labels, upload a picture and one recording per language, and save it. Open **Teacher Controls → Publishing & account settings → Publish Changes**. Open <http://127.0.0.1:8000/> in a separate browser profile to check the published card. The library starts empty.
+Enter a password when prompted, then open <http://127.0.0.1:8000/staff-editor/?staff=1>. A new library starts with 12 sample cards. Sign in and open **Manage Cards → Import communication cards** to add the 50-card Express pack. Review any missing pictures and recordings, then use **Teacher Controls → Publishing & account settings → Publish Changes**. Open <http://127.0.0.1:8000/> in a separate browser profile to check the published cards.
 
 Set `ECHOTAP_DB` to use a different database file. The default is `.echotap/library.sqlite3`. The server owner can reset an account with `set-staff` or remove access with `revoke-staff EMAIL`. Both invalidate existing sessions for that account.
 
@@ -51,17 +51,19 @@ Forward the whole site to the server, preserve the browser's `Origin` request he
 
 ## Published content for Builder 4
 
-To add the 48 supplied Express cards, the hosting owner runs this command from the deployed checkout using the same `ECHOTAP_DB` as the web app:
+Use the [staff editor import](../staff-editor/README.md#import-and-maintain-the-communication-cards) for the 50-card pack and its seven priority words. Repeating the import keeps existing IDs and their staff edits. The draft holds 80 cards in total. A full draft must have enough space freed before the remaining cards can be imported.
+
+For compatibility, the hosting owner can still add the earlier 48-card pack from the deployed checkout using the same `ECHOTAP_DB` as the web app:
 
 ```sh
 python3 -m shared_library add-express-pack
 ```
 
-The command adds missing cards to the draft and keeps existing cards and edits. Teachers can review the pictures and synthetic Malay and Chinese recordings in the existing **Manage Cards** screen, then use **Publish Changes**. The library can hold 80 cards. The existing staff editor still displays its original card counts and applies its original limits to the **Add Card** buttons.
+The command only adds missing IDs. If the earlier pack is already installed, the editor can add the remaining cards. Check the groups and display order before publishing because previously saved entries keep their original settings.
 
 `GET /api/library/latest` returns `204 No Content` before the first publication. Afterwards it returns a JSON manifest with `version` (positive integer), `publishedAt` (UTC ISO-8601), `settings`, and `cards` (all visible cards, ordered by display order). The active manifest responds with `Cache-Control: no-store`.
 
-Cards follow [the staff editor contract](../staff-editor/README.md) and always include `image`, `audioMs`, and `audioZh`. Resolve these root-relative URLs against the EchoTap origin. Each points to an immutable object served without staff credentials and supports byte ranges for playback. Older published media remain readable when a new version lands, so an in-progress download can finish from its original manifest. Keep the last usable device copy until the manifest and every referenced file in the new version have downloaded successfully. The standalone Builder 2 student view reads the online manifest when entering Learn or Express.
+Cards follow [the staff editor contract](../staff-editor/README.md). Express groups are `quick`, `needs`, `feelings`, and `actions`. Older cards may omit the group. A teacher can explicitly confirm publication of cards with missing media. Download each available `image`, `audioMs`, and `audioZh` URL relative to the EchoTap origin. Each points to an immutable object served without staff credentials and supports byte ranges for playback. Older published media remain readable when a new version lands, so an in-progress download can finish from its original manifest. Keep the last usable device copy until the manifest and every referenced file in the new version have downloaded successfully.
 
 ## Back up and recover content
 

@@ -202,9 +202,16 @@ def write_cards(db, cards):
                tuple(retained))
 
 
-def save_card(db, card, files):
+class CardAlreadyExists(InvalidContent):
+    """An import tried to create a card already present in the shared draft."""
+
+
+def save_card(db, card, files, *, create_only=False):
     cards, _, _ = read_draft(db)
     index = next((i for i, old in enumerate(cards) if old["id"] == card["id"]), None)
+    # The caller holds the write transaction through this check and the save.
+    if create_only and index is not None:
+        raise CardAlreadyExists("This card is already in the draft. Its current edits were kept.")
     if index is None and len(cards) >= CARD_LIMIT:
         raise InvalidContent(f"The library can hold up to {CARD_LIMIT} cards.")
     if index is not None:

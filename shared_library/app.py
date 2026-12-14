@@ -221,10 +221,10 @@ def create_app(path=None, origin=None):
                 raise RequestError(401, "Sign in to continue.")
             return email
 
-        def mutate(operation, *values):
+        def mutate(operation, *values, **options):
             with library.transaction(db, write=True):
                 require_staff()
-                operation(db, *values)
+                operation(db, *values, **options)
                 return json_response(library.draft_view(db))
 
         if route == "/session":
@@ -338,7 +338,10 @@ def create_app(path=None, origin=None):
             if not library.ID.fullmatch(card_id):
                 raise RequestError(400, "Invalid card ID.")
             if method == "PUT":
-                return mutate(library.save_card, *card_form(env, card_id))
+                condition = env.get("HTTP_IF_NONE_MATCH")
+                if condition is not None and condition.strip() != "*":
+                    raise RequestError(400, "Use If-None-Match: * to import a new card.")
+                return mutate(library.save_card, *card_form(env, card_id), create_only=condition is not None)
             if method == "DELETE":
                 return mutate(library.delete_card, card_id)
         if route == "/settings" and method == "PUT":
@@ -380,6 +383,8 @@ def create_app(path=None, origin=None):
             status, headers, body = dispatch(env, method)
         except RequestError as error:
             status, headers, body = json_response({"message": error.message}, error.status, error.headers)
+        except library.CardAlreadyExists as error:
+            status, headers, body = json_response({"message": str(error)}, 412)
         except library.IncompleteCards as error:
             status, headers, body = json_response({"message": str(error), "incomplete": error.cards}, 409)
         except InvalidContent as error:

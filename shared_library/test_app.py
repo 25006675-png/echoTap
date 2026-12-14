@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import unittest
 import wave
 from wsgiref.util import setup_testing_defaults
@@ -53,7 +54,7 @@ class EchoTapFlowTests(unittest.TestCase):
             auth.set_staff(db, EMAIL, PASSWORD)
 
     def request(self, path, method="GET", *, body=None, cookie=None, origin=LOCAL_ORIGIN,
-                files=None, byte_range=None, client_ip="192.0.2.1"):
+                files=None, byte_range=None, client_ip="192.0.2.1", if_none_match=None):
         env = {}
         setup_testing_defaults(env)
         env.update(REQUEST_METHOD=method, PATH_INFO=path, QUERY_STRING="", REMOTE_ADDR=client_ip)
@@ -73,6 +74,8 @@ class EchoTapFlowTests(unittest.TestCase):
             env["HTTP_ORIGIN"] = origin
         if byte_range:
             env["HTTP_RANGE"] = byte_range
+        if if_none_match is not None:
+            env["HTTP_IF_NONE_MATCH"] = if_none_match
         result = {}
 
         def start_response(status, headers):
@@ -92,6 +95,58 @@ class EchoTapFlowTests(unittest.TestCase):
                                              body={"email": EMAIL, "password": PASSWORD}, origin=origin)
         self.assertEqual((status, body), (200, {"email": EMAIL}))
         return headers["Set-Cookie"]
+
+    def empty_draft(self, cookie):
+        status, _, draft = self.request("/api/staff/backup", "POST", cookie=cookie, body={
+            "schemaVersion": 1, "cards": [], "settings": library.DEFAULT_SETTINGS,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(draft["cards"], [])
+
+    def test_concurrent_imports_preserve_staff_edits_and_media(self):
+        cookies = [self.sign_in().split(";")[0] for _ in range(2)]
+        self.empty_draft(cookies[0])
+        card = {**CARD, "id": "supplied-yes", "mode": "express", "category": "quick",
+                "labelMs": "Ya", "labelZh": "是"}
+        path = "/api/staff/cards/" + card["id"]
+        files = {"image": ("image/png", PNG), "audioMs": ("audio/wav", recording(1)),
+                 "audioZh": ("audio/wav", recording(2))}
+        ready = Barrier(2, timeout=5)
+
+        def import_card(cookie):
+            ready.wait()
+            return self.request(path, "PUT", body=card, cookie=cookie, files=files, if_none_match="*")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(import_card, cookies))
+        self.assertCountEqual([result[0] for result in results], [200, 412])
+        self.assertEqual(len(self.request("/api/staff/draft", cookie=cookies[0])[2]["cards"]), 1)
+
+        edited = {**card, "labelMs": "Ya, boleh", "category": "actions", "order": 25}
+        status, _, _ = self.request(path, "PUT", body=edited, cookie=cookies[0],
+                                    files={"audioMs": ("audio/wav", recording(3))})
+        self.assertEqual(status, 200)
+        status, _, saved = self.request("/api/staff/publish", "POST", cookie=cookies[0])
+        self.assertEqual(status, 200)
+        self.assertFalse(saved["dirty"])
+
+        # A second device prepared the original pack before the teacher edited this card.
+        status, _, error = self.request(path, "PUT", body=card, cookie=cookies[1],
+                                        files=files, if_none_match="*")
+        self.assertEqual(status, 412)
+        self.assertTrue(error["message"])
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookies[1])[2], saved)
+        released = self.request("/api/library/latest", origin=None)[2]["cards"][0]
+        self.assertEqual({key: released[key] for key in edited}, edited)
+        self.assertEqual(self.request(released["audioMs"], origin=None)[2], recording(3))
+
+        hidden = {**edited, "visible": False, "mode": "learn"}
+        status, _, moved = self.request(path, "PUT", body=hidden, cookie=cookies[0], files={})
+        self.assertEqual(status, 200)
+        self.assertNotIn("category", moved["cards"][0])
+        self.assertEqual(self.request(path, "PUT", body=card, cookie=cookies[1],
+                                      files=files, if_none_match="*")[0], 412)
+        self.assertEqual(self.request("/api/staff/draft", cookie=cookies[1])[2], moved)
 
     def test_publish_reminds_about_missing_media_until_teacher_confirms(self):
         cookie = self.sign_in().split(";")[0]
@@ -219,6 +274,7 @@ class EchoTapFlowTests(unittest.TestCase):
 
     def test_staff_publish_and_retrieve_on_another_device(self):
         cookie = self.sign_in().split(";")[0]
+        self.empty_draft(cookie)
         files = {"image": ("image/png", PNG), "audioMs": ("audio/wav", recording(128)),
                  "audioZh": ("audio/x-wav", recording(200))}
         settings = {**library.DEFAULT_SETTINGS, "defaultLanguage": "zh", "supportContact": "Centre office"}
@@ -274,9 +330,7 @@ class EchoTapFlowTests(unittest.TestCase):
 
     def test_complete_library_is_downloadable_by_two_students(self):
         cookie = self.sign_in().split(";")[0]
-        self.assertEqual(self.request("/api/staff/backup", "POST", cookie=cookie, body={
-            "schemaVersion": 1, "cards": [], "settings": library.DEFAULT_SETTINGS,
-        })[0], 200)
+        self.empty_draft(cookie)
         cards = [
             {**CARD, "id": f"sample-{order}", "order": order,
              "mode": "learn" if order <= 12 else "express",
@@ -325,6 +379,7 @@ class EchoTapFlowTests(unittest.TestCase):
 
     def test_backup_recovers_content_with_media(self):
         cookie = self.sign_in().split(";")[0]
+        self.empty_draft(cookie)
         files = {
             "image": ("image/png", PNG),
             "audioMs": ("audio/wav", recording(128)),
